@@ -1,7 +1,42 @@
+import { Suspense } from "react";
+import { connection } from "next/server";
 import { Header } from "@/components/Header";
 import { CategoryCircles } from "@/components/CategoryCircles";
 import { ListingGrid } from "@/components/ListingGrid";
-import { listings } from "@/lib/data";
+import { listings as seedListings, type Listing } from "@/lib/data";
+import { supabase } from "@/lib/supabase";
+
+async function getListings(): Promise<Listing[]> {
+  const { data, error } = await supabase
+    .from("listings")
+    .select("id,title,price,qty,grower,distance,category,fresh,sort_order")
+    .order("sort_order", { ascending: true });
+  if (error || !data || data.length === 0) return seedListings;
+  return data as Listing[];
+}
+
+async function FreshListings() {
+  // Opt this subtree into dynamic (uncached) rendering so new listings show up.
+  await connection();
+  const listings = await getListings();
+  return <ListingGrid items={listings} />;
+}
+
+function ListingsSkeleton() {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+      {Array.from({ length: 10 }).map((_, i) => (
+        <div key={i} className="overflow-hidden rounded-2xl border border-line bg-paper">
+          <div className="aspect-square animate-pulse bg-line/60" />
+          <div className="space-y-2 p-2.5">
+            <div className="h-3 w-10 animate-pulse rounded bg-line/60" />
+            <div className="h-3 w-20 animate-pulse rounded bg-line/60" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function Home() {
   return (
@@ -70,7 +105,9 @@ export default function Home() {
               See all →
             </a>
           </div>
-          <ListingGrid items={listings} />
+          <Suspense fallback={<ListingsSkeleton />}>
+            <FreshListings />
+          </Suspense>
         </section>
 
         {/* SELL BAND */}
