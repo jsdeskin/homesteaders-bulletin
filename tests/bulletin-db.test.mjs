@@ -9,6 +9,7 @@ const photo=seller+'/'+id+'/44444444-4444-4444-8444-444444444444.webp';
 const needBy="((now() at time zone 'America/Los_Angeles')::date+2)";
 await db.exec(`
 create role anon; create role authenticated; create role service_role bypassrls;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
 create schema auth; create schema storage;
 create table auth.users(id uuid primary key,email text,phone text,email_confirmed_at timestamptz,phone_confirmed_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
@@ -21,10 +22,13 @@ grant select,insert,delete on storage.objects to authenticated;
 grant select on storage.objects to anon;
 insert into auth.users values ('${seller}','seller@example.test','+10000000000',now(),now()),('${other}','other@example.test',null,now(),null);
 `);
-for(const file of ['202612300001_bulletin_foundation.sql','202612300002_coordination.sql','202612300003_ai_draft_quota.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+for(const file of ['20261230214221_bulletin_foundation.sql','20261230214225_coordination.sql','20261230214228_ai_draft_quota.sql','20261230214437_bulletin_security_hardening.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
 async function as(role,uid=''){await db.exec(`reset role; select set_config('request.jwt.claim.sub','${uid}',false); set role ${role};`)}
 async function count(sql){return Number((await db.query(sql)).rows[0].count)}
 async function denied(sql){await assert.rejects(()=>db.exec(sql))}
+await as('anon');
+await denied('select public.bulletin_identity_verified()');
+await denied('select public.bulletin_reserve_ai_draft()');
 await as('authenticated',seller);
 await db.exec(`insert into public.bulletin_profiles(id,display_name,city,is_public) values ('${seller}','Test Farm','Entiat',true);
 insert into storage.objects(bucket_id,name) values ('bulletin-photos','${photo}');`);
