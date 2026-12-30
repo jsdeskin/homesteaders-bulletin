@@ -1,36 +1,37 @@
+import Link from "next/link";
 const tabClass = "flex flex-col items-center gap-1 text-[11px] font-semibold";
 
 export function BottomNav() {
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/95 backdrop-blur lg:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 backdrop-blur lg:hidden">
       <div className="mx-auto grid max-w-md grid-cols-4 items-center px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
-        <a href="/" className={`${tabClass} text-green-d`}>
+        <Link href="/" className={`${tabClass} text-green-d`}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M3 10.5 12 3l9 7.5" />
             <path d="M5 9.5V21h14V9.5" />
           </svg>
           Explore
-        </a>
-        <a href="/saved" className={`${tabClass} text-muted`}>
+        </Link>
+        <Link href="/saved" className={`${tabClass} text-muted`}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M12 21C5 14 3 10 5 7a4 4 0 0 1 7 0 4 4 0 0 1 7 0c2 3 0 7-7 14z" />
           </svg>
           Saved
-        </a>
-        <a href="/post" className={`${tabClass} text-ink`}>
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-clay text-white shadow-md">
+        </Link>
+        <Link href="/post" className={`${tabClass} text-ink`}>
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sun text-white shadow-md">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M12 5v14M5 12h14" />
             </svg>
           </span>
           Post
-        </a>
-        <a href="/messages" className={`${tabClass} text-muted`}>
+        </Link>
+        <Link href="/messages" className={`${tabClass} text-muted`}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
           Messages
-        </a>
+        </Link>
       </div>
     </nav>
   );

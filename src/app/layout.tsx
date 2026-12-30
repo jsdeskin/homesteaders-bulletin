@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "The Homesteaders' Bulletin",
   description:
-    "A free, local board for homegrown food — eggs, dairy, honey, meat shares, bread and more, from homesteaders all around your area.",
+    "Discover local food, handmade goods, livestock and animal shares. Connect directly with local growers and neighbors.",
 };
 
 export default function RootLayout({
