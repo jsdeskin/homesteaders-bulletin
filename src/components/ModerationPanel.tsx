@@ -1,0 +1,107 @@
+"use client";
+import {useEffect,useState} from "react";
+import Link from "next/link";
+import {useBulletinAccount} from "@/lib/use-bulletin-account";
+import {kindLabels,speciesLabels,unitLabels,type Kind,type Species,type Unit} from "@/lib/listing-draft";
+import {categories} from "@/lib/data";
+
+type QueueItem={id:string;kind:Kind;category:string;title:string;description:string;city:string;quantity:number;price_usd:number|null;price_unit:Unit|null;species:Species|null;share_size:string|null;processing_date:string|null;butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;status:string;photo_path:string|null;created_at:string;expires_at:string;lawful_attestation:boolean;own_flock_farm_pickup:boolean;pasteurized_dairy:boolean;pre_slaughter_share:boolean;display_name:string;reports:{reason:string;note:string;created_at:string}[]};
+type HistoryItem={id:string;title:string|null;action:string;reason:string;before_status:string;after_status:string;created_at:string};
+type Filter="pending"|"reported"|"history";
+type Action="approve"|"reject"|"remove"|"dismiss_reports";
+type ReviewState={key:string;allowed:boolean;items:QueueItem[];history:HistoryItem[];photos:Record<string,string>;error:string};
+const dollars=(value:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(value);
+const dateTime=(value:string)=>new Date(value).toLocaleString("en-US",{timeZone:"America/Los_Angeles"});
+const actionNames:Record<Action,string>={approve:"Approve listing",reject:"Reject listing",remove:"Remove listing",dismiss_reports:"Dismiss reports"};
+
+export function ModerationPanel(){
+  const {client,user,verified,loading}=useBulletinAccount();
+  const [filter,setFilter]=useState<Filter>("pending"),[refresh,setRefresh]=useState(0),[state,setState]=useState<ReviewState|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+  const key=user?.id+":"+verified+":"+filter+":"+refresh;
+  useEffect(()=>{
+    if(!client||!user?.id||!verified)return;
+    let active=true;
+    const next:ReviewState={key,allowed:false,items:[],history:[],photos:{},error:""};
+    async function load(){
+      try{
+        const {data:allowed,error}=await client!.rpc("bulletin_is_moderator");
+        if(error)throw error;
+        next.allowed=allowed===true;
+        if(next.allowed){
+          if(filter==="history"){
+            const {data,error}=await client!.rpc("bulletin_moderation_history");
+            if(error)throw error;
+            next.history=(data??[]) as HistoryItem[];
+          }else{
+            const {data,error}=await client!.rpc("bulletin_moderation_queue",{p_filter:filter});
+            if(error)throw error;
+            next.items=(data??[]) as QueueItem[];
+            const paths=next.items.flatMap(item=>item.photo_path?[item.photo_path]:[]);
+            if(paths.length){
+              const {data:signed,error}=await client!.storage.from("bulletin-photos").createSignedUrls(paths,300);
+              if(error)next.error="Some photos could not be loaded. Refresh before approving.";
+              for(const entry of signed??[])if(entry.path&&entry.signedUrl)next.photos[entry.path]=entry.signedUrl;
+            }
+          }
+        }
+      }catch(e){next.error=e instanceof Error?e.message:"Could not load moderation. Refresh to retry.";}
+      if(active)setState(next);
+    }
+    void load();
+    return ()=>{active=false;};
+  },[client,user?.id,verified,filter,key]);
+  async function moderate(item:QueueItem,action:Action,reason:string){
+    if(!client||busy)return;
+    setBusy(true);setNotice("");
+    try{
+      const {error}=await client.rpc("bulletin_moderate_listing",{p_id:item.id,p_action:action,p_reason:reason});
+      if(error)throw error;
+      setNotice("Review saved.");setRefresh(v=>v+1);
+    }catch(e){setNotice(e instanceof Error?e.message:"Could not save review. Refresh and retry.");}finally{setBusy(false);}
+  }
+  if(loading)return <p role="status">Checking your account…</p>;
+  if(!user||!verified)return <section className="calculator-panel"><p>A verified moderator account is required.</p><Link href="/account" className="primary-btn mt-4">Your account</Link></section>;
+  const current=state?.key===key?state:null;
+  if(!current)return <p role="status">Loading review queue…</p>;
+  if(!current.allowed)return <section className="calculator-panel"><p>{current.error||"This account is not authorized to moderate listings."}</p><Link href="/account" className="outline-btn mt-4">Back to account</Link></section>;
+  return <div className="space-y-4">
+    <p className="text-muted">Review seller-submitted listings and photos before they appear on the public bulletin. Review reported content separately.</p>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Review queue">
+      {([["pending","Pending review"],["reported","Reports"],["history","History"]] as const).map(([value,label])=><button key={value} aria-pressed={filter===value} className={filter===value?"primary-btn":"outline-btn"} disabled={busy} onClick={()=>{setFilter(value);setNotice("");}}>{label}</button>)}
+      <button className="outline-btn" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>Refresh</button>
+    </div>
+    <p role="status" className="text-sm">{notice||current.error}</p>
+    {filter==="history"?current.history.length?current.history.map(item=><article key={item.id} className="calculator-panel"><h2 className="font-bold text-green-d">{item.title??"Deleted listing"}</h2><p>{item.action.replaceAll("_"," ")} · {item.before_status} → {item.after_status}</p><p className="whitespace-pre-wrap">{item.reason}</p><p className="fine-print">{dateTime(item.created_at)} Pacific</p></article>):<p className="calculator-panel">No moderation history yet.</p>:
+      current.items.length?current.items.map(item=><ReviewCard key={item.id} item={item} photo={item.photo_path?current.photos[item.photo_path]:undefined} busy={busy} onReview={(action,reason)=>void moderate(item,action,reason)}/>):<p className="calculator-panel">{filter==="pending"?"No listings awaiting review.":"No unresolved reports."}</p>}
+    <p className="fine-print">Showing up to 50 records. Do not approve prohibited items, individual meat cuts, raw milk, companion animals, wild game, or unclear share arrangements. Manual approval is not a legal or food-safety certification.</p>
+  </div>;
+}
+function ReviewCard({item,photo,busy,onReview}:{item:QueueItem;photo?:string;busy:boolean;onReview:(action:Action,reason:string)=>void}){
+  const [reason,setReason]=useState(""),[checked,setChecked]=useState(false),[loadedPhoto,setLoadedPhoto]=useState("");
+  const hasReason=reason.trim().length>=3,photoOK=!item.photo_path||!!photo&&loadedPhoto===photo;
+  const category=categories.find(c=>c.key===item.category);
+  return <article className="calculator-panel space-y-4">
+    <div className="flex flex-wrap justify-between gap-2"><div><p className="text-sm text-muted">{category?.label??item.category} · {kindLabels[item.kind]} · {item.status}</p><h2 className="text-xl font-bold text-green-d break-words">{item.title}</h2><p className="text-sm break-words">{item.display_name} · {item.city}, WA</p></div><p className="fine-print">Expires {dateTime(item.expires_at)} Pacific</p></div>
+    {item.photo_path&&(photo?<div className="rounded-xl bg-stone-100 overflow-hidden">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={photo} alt="Seller-submitted listing photo for review" className="w-full max-h-[450px] object-contain" onLoad={()=>setLoadedPhoto(photo)} onError={()=>setLoadedPhoto("")}/>
+    </div>:<p className="text-sm text-muted">Photo unavailable. Refresh to try again.</p>)}
+    <p className="whitespace-pre-wrap break-words">{item.description}</p>
+    <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+      {item.price_usd!==null&&<span>{dollars(item.price_usd)} / {item.price_unit?unitLabels[item.price_unit]:"unit"}</span>}
+      <span>Qty: {item.quantity}</span>{item.species&&<span>{speciesLabels[item.species]}</span>}{item.share_size&&<span>{item.share_size} share</span>}
+      {item.processing_date&&<span>Processing: {item.processing_date}</span>}{item.need_by&&<span>Need by: {item.need_by}</span>}
+      {item.butcher_rate!==null&&<span>Separate butcher rate: {dollars(item.butcher_rate)} / lb</span>}
+      {item.butcher_flat_fee!==null&&<span>Separate flat fee: {dollars(item.butcher_flat_fee)} per {item.butcher_fee_scope}</span>}
+    </div>
+    <p className="fine-print">Seller attestations: {item.lawful_attestation?"listing rules confirmed":"not confirmed"}{item.own_flock_farm_pickup?", own-flock farm pickup":""}{item.pasteurized_dairy?", pasteurized dairy":""}{item.pre_slaughter_share?", pre-slaughter share":""}.</p>
+    {!!item.reports.length&&<section className="rounded-xl border border-stone-300 p-3"><h3 className="font-bold">{item.reports.length} unresolved report{item.reports.length===1?"":"s"}</h3>{item.reports.map((r,i)=><div className="mt-2 text-sm break-words" key={i}><b>{r.reason}</b> · {dateTime(r.created_at)}<p className="whitespace-pre-wrap">{r.note}</p></div>)}</section>}
+    <label className="field">Review note<textarea maxLength={500} rows={2} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Required for rejection, removal, or dismissal"/></label>
+    {item.status==="pending"&&<label className="check-row"><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/>I reviewed the listing, photo (if provided), and restrictions.</label>}
+    <div className="flex flex-wrap gap-2">
+      {item.status==="pending"&&<><button className="primary-btn" disabled={busy||!checked||!photoOK} onClick={()=>onReview("approve",reason)}>{actionNames.approve}</button><button className="outline-btn" disabled={busy||!hasReason} onClick={()=>onReview("reject",reason)}>{actionNames.reject}</button></>}
+      {item.status==="active"&&<button className="outline-btn" disabled={busy||!hasReason} onClick={()=>onReview("remove",reason)}>{actionNames.remove}</button>}
+      {!!item.reports.length&&<button className="outline-btn" disabled={busy||!hasReason} onClick={()=>onReview("dismiss_reports",reason)}>{actionNames.dismiss_reports}</button>}
+    </div>
+  </article>;
+}

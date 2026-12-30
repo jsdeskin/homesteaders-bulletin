@@ -8,6 +8,7 @@ declare
   seller uuid := gen_random_uuid();
   buyer uuid := gen_random_uuid();
   outsider uuid := gen_random_uuid();
+  moderator uuid := gen_random_uuid();
   listing_id uuid := gen_random_uuid();
   wanted_id uuid := gen_random_uuid();
   picture text;
@@ -30,7 +31,9 @@ begin
   insert into auth.users(id,email,phone,email_confirmed_at,phone_confirmed_at,created_at,updated_at)
   values(seller,'qa-seller@example.test','+12065550101',now(),now(),now(),now()),
     (buyer,'qa-buyer@example.test','+12065550102',now(),now(),now(),now()),
-    (outsider,'qa-unverified@example.test',null,now(),null,now(),now());
+    (outsider,'qa-unverified@example.test',null,now(),null,now(),now()),
+    (moderator,'qa-moderator@example.test','+12065550103',now(),now(),now(),now());
+  insert into bulletin_private.moderators(user_id) values(moderator);
   perform set_config('request.jwt.claim.sub',seller::text,true);
   execute 'set local role authenticated';
   if not public.bulletin_identity_verified() then raise exception 'QA: seller verification failed'; end if;
@@ -82,8 +85,32 @@ begin
   if exists(select 1 from public.bulletin_public_feed where id=listing_id) then raise exception 'QA: guest sees pending listing'; end if;
   if exists(select 1 from storage.objects where name=picture) then raise exception 'QA: guest sees pending photo'; end if;
   execute 'reset role';
-  execute 'set local role service_role';
-  perform public.bulletin_review_listing(listing_id,true);
+  perform set_config('request.jwt.claim.sub',seller::text,true);
+  execute 'set local role authenticated';
+  if public.bulletin_is_moderator() then raise exception 'QA: seller is moderator'; end if;
+  begin
+    perform public.bulletin_moderation_queue('pending');
+    raise exception 'QA: seller sees moderation queue';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.bulletin_moderate_listing(listing_id,'approve','Untrusted review');
+    raise exception 'QA: seller can approve';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into bulletin_private.moderators(user_id) values(seller);
+    raise exception 'QA: seller can assign role';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',moderator::text,true);
+  execute 'set local role authenticated';
+  if not public.bulletin_is_moderator() then raise exception 'QA: moderator role missing'; end if;
+  if jsonb_array_length(public.bulletin_moderation_queue('pending'))<>1 then raise exception 'QA: queue incorrect'; end if;
+  if not exists(select 1 from storage.objects where name=picture) then raise exception 'QA: moderator cannot review photo'; end if;
+  perform public.bulletin_moderate_listing(listing_id,'approve','QA reviewed');
+  if jsonb_array_length(public.bulletin_moderation_history())<>1 then raise exception 'QA: audit missing'; end if;
   execute 'reset role';
   execute 'set local role anon';
   if not exists(select 1 from public.bulletin_public_feed where id=listing_id) then raise exception 'QA: guest cannot see approved listing'; end if;
@@ -110,6 +137,14 @@ begin
     raise exception 'QA: ordinary account can read reports';
   exception when insufficient_privilege then null;
   end;
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',moderator::text,true);
+  execute 'set local role authenticated';
+  if jsonb_array_length(public.bulletin_moderation_queue('reported'))<>1 then raise exception 'QA: report queue incorrect'; end if;
+  if public.bulletin_moderation_queue('reported')->0->'reports'->0 ? 'reporter_id' then raise exception 'QA: reporter ID exposed'; end if;
+  perform public.bulletin_moderate_listing(listing_id,'dismiss_reports','No violation found');
+  if jsonb_array_length(public.bulletin_moderation_queue('reported'))<>0 then raise exception 'QA: report not resolved'; end if;
+  if jsonb_array_length(public.bulletin_moderation_history())<>2 then raise exception 'QA: resolution not audited'; end if;
   execute 'reset role';
   perform set_config('request.jwt.claim.sub',outsider::text,true);
   execute 'set local role authenticated';
