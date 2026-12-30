@@ -1,0 +1,66 @@
+"use client";
+import {useState,useRef} from "react";
+import Link from "next/link";
+import {categories} from "@/lib/data";
+import {initialDraft,kindLabels,speciesLabels,unitLabels,sharesFor,validDraft,listingPayload,plusDays,type Draft,type Kind,type Species,type Unit} from "@/lib/listing-draft";
+import {SellerDraftAssistant} from "@/components/SellerDraftAssistant";
+import {useBulletinAccount} from "@/lib/use-bulletin-account";
+
+async function preparePhoto(file:File){
+  if(!file.type.startsWith("image/")||file.size>20*1024*1024)throw new Error("Choose an image smaller than 20 MB.");
+  const image=await createImageBitmap(file);
+  try{
+    const canvas=document.createElement("canvas"),scale=Math.min(1,1600/Math.max(image.width,image.height));
+    canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+    const context=canvas.getContext("2d");if(!context)throw new Error("Could not prepare photo.");
+    context.drawImage(image,0,0,canvas.width,canvas.height);
+    for(const quality of [.84,.65,.45]){
+      const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/webp",quality));
+      if(blob?.type==="image/webp"&&blob.size<=2097152)return blob;
+    }
+    throw new Error("Image could not be compressed. Choose a smaller image.");
+  }finally{image.close();}
+}
+export function PostListingForm({today}:{today:string}){
+  const {client,user,profile,verified,loading}=useBulletinAccount();
+  const [draft,setDraft]=useState<Draft>(initialDraft),[file,setFile]=useState<File|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[submitted,setSubmitted]=useState(false);
+  const message=useRef<HTMLParagraphElement>(null);
+  const meat=draft.category==="meat",livestock=draft.category==="livestock",wanted=draft.kind==="wanted",sale=draft.kind==="sale";
+  const ready=!!(client&&user&&verified&&profile?.is_public&&!loading);
+  function set<K extends keyof Draft>(key:K,value:Draft[K]){setDraft(old=>({...old,[key]:value}));setNotice("");}
+  function category(next:string){setDraft(old=>({...old,category:next,kind:next==="meat"&&!["sale","wanted"].includes(old.kind)?"sale":old.kind,price_unit:next==="meat"?"lb_hanging":next==="eggs"?"dozen":"each",species:"cattle",share_size:"whole"}));setNotice("");}
+  function alert(text:string){setNotice(text);requestAnimationFrame(()=>message.current?.focus());}
+  if(submitted)return <div className="empty-board"><h2 className="text-xl font-extrabold text-green-d">Submitted for review</h2><p>Your listing is private until approved. You can track its status from My listings.</p><Link href="/my-listings" className="primary-btn">My listings</Link></div>;
+  return <form className="space-y-4" onSubmit={async e=>{
+    e.preventDefault();const error=validDraft(draft,!!file);if(error){alert(error);return;}
+    if(!client||!user||!ready){alert("Your draft looks ready. Posting requires a verified account and a public seller profile; no data has been sent.");return;}
+    setBusy(true);let path:string|null=null;
+    try{
+      const id=crypto.randomUUID();
+      if(file){const blob=await preparePhoto(file);path=user.id+"/"+id+"/"+crypto.randomUUID()+".webp";const {error}=await client.storage.from("bulletin-photos").upload(path,blob,{contentType:"image/webp",upsert:false});if(error)throw new Error("Could not upload your photo. Please try again.");}
+      const {error}=await client.from("bulletin_listings").insert(listingPayload(draft,id,user.id,path));
+      if(error)throw new Error("Could not submit: "+error.message);
+      setSubmitted(true);
+    }catch(e){if(path)await client.storage.from("bulletin-photos").remove([path]);alert(e instanceof Error?e.message:"Could not submit. Please try again.");}finally{setBusy(false);}
+  }}>
+    {!ready&&<div className="rounded-xl bg-[#e7ede2] p-4 text-sm text-green-d"><strong>{client?"Verified seller account required":"Draft preview"}</strong><p className="mt-1">{client?"Sign in, verify your email and phone, and publish your seller profile before submitting.":"Try the form freely. No photos or listings are uploaded in this preview."}</p>{client&&<Link className="back-link mt-2 inline-block" href="/account">Set up account →</Link>}</div>}
+    <SellerDraftAssistant enabled={ready && process.env.NEXT_PUBLIC_BULLETIN_AI_ENABLED==="true"} onApply={patch=>setDraft(old=>({...old,...patch,lawful_attestation:false,own_flock_farm_pickup:false,pasteurized_dairy:false,pre_slaughter_share:false}))}/>
+    <section className="calculator-panel space-y-4">
+      <h2 className="text-lg font-extrabold text-green-d">What are you posting?</h2>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(kindLabels).filter(([k])=>!meat||k==="sale"||k==="wanted").map(([key,label])=><button key={key} type="button" aria-pressed={draft.kind===key} className={draft.kind===key?"primary-btn":"outline-btn"} onClick={()=>set("kind",key as Kind)}>{label}</button>)}</div>
+      <label className="field">Category<select value={draft.category} onChange={e=>category(e.target.value)}>{categories.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
+      {(meat||livestock)&&<div className="form-grid"><label className="field">Farm animal<select value={draft.species} onChange={e=>setDraft(old=>({...old,species:e.target.value as Species,share_size:"whole"}))}>{Object.entries(speciesLabels).filter(([key])=>!meat||["cattle","pig","sheep","goat"].includes(key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>{meat?<label className="field">Share size<select value={draft.share_size} onChange={e=>set("share_size",e.target.value as Draft["share_size"])}>{sharesFor(draft.species).map(s=><option key={s} value={s}>{s[0].toUpperCase()+s.slice(1)}</option>)}</select></label>:<p className="fine-print self-center">Agricultural livestock only. No companion animals or wild game.</p>}</div>}
+      <label className="field">Title<input placeholder={wanted?"What are you looking for?":"What do you have available?"} maxLength={100} value={draft.title} onChange={e=>set("title",e.target.value)} required/></label>
+      <label className="field">Description<textarea placeholder="Include helpful details, availability, and pickup arrangements." maxLength={1600} value={draft.description} onChange={e=>set("description",e.target.value)} required/></label>
+      <div className="form-grid"><label className="field">{wanted?"Quantity needed":meat?"Shares available":"Quantity available"}<input type="number" min="1" max="1000" step="1" value={draft.quantity} onChange={e=>set("quantity",e.target.value)} required/></label>{wanted&&<label className="field">Need by<input type="date" min={today} max={plusDays(today,14)} value={draft.need_by} onChange={e=>set("need_by",e.target.value)} required/><small>Automatically expires after this date.</small></label>}</div>
+    </section>
+    {sale&&<section className="calculator-panel space-y-4">
+      <h2 className="text-lg font-extrabold text-green-d">{meat?"Share price":"Price"}</h2><div className="form-grid"><label className="field">Price ($)<input type="number" min="0.01" max="99999999.99" step="0.01" inputMode="decimal" placeholder="0.00" value={draft.price_usd} onChange={e=>set("price_usd",e.target.value)} required/></label><label className="field">{meat?"Per lb of":"Per"}<select value={draft.price_unit} onChange={e=>set("price_unit",e.target.value as Unit)}>{Object.entries(unitLabels).filter(([k])=>meat?k.startsWith("lb_"):!k.startsWith("lb_")).map(([key,label])=><option key={key} value={key}>{meat?(key==="lb_live"?"Live weight":"Hanging weight"):label}</option>)}</select></label></div>
+      {meat&&<><p className="fine-print">Share price excludes processing fees. No exact animal or hanging weight is collected. <Link href="/meat-shares/calculator" target="_blank">How live and hanging weights work</Link>.</p><label className="field">Expected processing date<input type="date" min={plusDays(today,1)} value={draft.processing_date} onChange={e=>set("processing_date",e.target.value)} required/><small>Listing closes at the processing date or after 30 days, whichever comes first.</small></label>
+      <fieldset className="border-t border-line pt-4"><legend className="font-bold text-green-d">Estimated butcher fees (optional)</legend><div className="form-grid mt-3"><label className="field">Per lb hanging ($)<input type="number" min="0" max="999999.99" step=".01" inputMode="decimal" value={draft.butcher_rate} onChange={e=>set("butcher_rate",e.target.value)}/></label><label className="field">Flat fee ($)<input type="number" min="0" max="999999.99" step=".01" inputMode="decimal" value={draft.butcher_flat_fee} onChange={e=>set("butcher_flat_fee",e.target.value)}/></label><label className="field">Flat fee applies to<select value={draft.butcher_fee_scope} onChange={e=>set("butcher_fee_scope",e.target.value as Draft["butcher_fee_scope"])}><option value="share">This share</option><option value="animal">Whole animal</option></select></label></div><p className="fine-print mt-2">Displayed separately on the listing detail. Final fees are agreed directly with the seller and processor.</p></fieldset>
+      <label className="check-row"><input type="checkbox" checked={draft.pre_slaughter_share} onChange={e=>set("pre_slaughter_share",e.target.checked)} required/>This is an ownership share arranged before slaughter, not a sale of packaged meat or individual cuts.</label></>}
+    </section>}
+    <section className="calculator-panel space-y-4"><h2 className="text-lg font-extrabold text-green-d">Location and photo</h2><div className="form-grid"><label className="field">Washington city<input value={draft.city} onChange={e=>set("city",e.target.value)} placeholder={profile?.city||"e.g. Wenatchee"} required/></label><label className="field">ZIP code<input value={draft.postal_code} inputMode="numeric" maxLength={5} onChange={e=>set("postal_code",e.target.value)} placeholder="98801" required/></label></div><p className="fine-print">Only approximate location is shared. Do not include your home address.</p><label className="field">Your photo {wanted?"(optional)":"(required)"}<input className="!h-auto" type="file" accept="image/*" onChange={e=>setFile(e.target.files?.[0]??null)} required={!wanted}/><small>{file?file.name:"Use your own authentic photo, not a stock or category image."}</small></label></section>
+    <section className="calculator-panel space-y-4"><h2 className="text-lg font-extrabold text-green-d">Listing rules</h2>{!wanted&&draft.category==="eggs"&&<label className="check-row"><input type="checkbox" checked={draft.own_flock_farm_pickup} onChange={e=>set("own_flock_farm_pickup",e.target.checked)} required/>These are my own flock’s eggs, offered for lawful pickup at the farm.</label>}{!wanted&&draft.category==="dairy"&&<label className="check-row"><input type="checkbox" checked={draft.pasteurized_dairy} onChange={e=>set("pasteurized_dairy",e.target.checked)} required/>These are permitted pasteurized dairy products. No raw milk.</label>}<label className="check-row"><input type="checkbox" checked={draft.lawful_attestation} onChange={e=>set("lawful_attestation",e.target.checked)} required/>I am responsible for my listing, have the right to offer the item, and will follow applicable laws and bulletin rules. No companion animals, wild game, raw milk or individual meat cuts.</label><p className="fine-print">The Bulletin is for discovery and coordination only. We do not collect or process buyer–seller payments.</p><button className="primary-btn w-full" type="submit" disabled={busy}>{busy?"Submitting…":ready?"Submit for review":"Check my draft"}</button><p tabIndex={-1} ref={message} role="status" className="text-sm font-semibold text-green-d">{notice}</p></section>
+  </form>;
+}

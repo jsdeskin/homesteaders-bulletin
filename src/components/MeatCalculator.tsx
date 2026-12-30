@@ -29,20 +29,23 @@ export function WeightExplainer() {
   </section>;
 }
 
-export function MeatCalculator() {
-  const [species, setSpecies] = useState<Species>("pork");
-  const [share, setShare] = useState<Share>("half");
-  const [weight, setWeight] = useState("260");
+export type CalculatorPrefill={species:Species;share:Share;priceBasis:WeightBasis;rate:number|null;processingRate:number|null;flatFee:number|null;feeScope:"animal"|"share"};
+export function MeatCalculator({prefill}: {prefill?:CalculatorPrefill}={}) {
+  const startingSpecies=prefill?.species??"pork";
+  const defaults=speciesOptions[startingSpecies];
+  const [species, setSpecies] = useState<Species>(startingSpecies);
+  const [share, setShare] = useState<Share>(prefill?.share??"half");
+  const [weight, setWeight] = useState(String(defaults.live));
   const [weightBasis, setWeightBasis] = useState<WeightBasis>("live");
   const [weightScope, setWeightScope] = useState<"animal" | "share">("animal");
-  const [dressing, setDressing] = useState("69.23");
-  const [yieldLow, setYieldLow] = useState("67");
-  const [yieldHigh, setYieldHigh] = useState("78");
-  const [priceBasis, setPriceBasis] = useState<WeightBasis>("hanging");
-  const [rate, setRate] = useState("");
-  const [processingRate, setProcessingRate] = useState("");
-  const [flatFee, setFlatFee] = useState("");
-  const [feeScope, setFeeScope] = useState<"animal" | "share">("share");
+  const [dressing, setDressing] = useState(String(defaults.dressing));
+  const [yieldLow, setYieldLow] = useState(String(defaults.yieldLow));
+  const [yieldHigh, setYieldHigh] = useState(String(defaults.yieldHigh));
+  const [priceBasis, setPriceBasis] = useState<WeightBasis>(prefill?.priceBasis??"hanging");
+  const [rate, setRate] = useState(prefill?.rate?.toString()??"");
+  const [processingRate, setProcessingRate] = useState(prefill?.processingRate?.toString()??"");
+  const [flatFee, setFlatFee] = useState(prefill?.flatFee?.toString()??"");
+  const [feeScope, setFeeScope] = useState<"animal" | "share">(prefill?.feeScope??"share");
 
   function changeSpecies(value: Species) {
     const option = speciesOptions[value];

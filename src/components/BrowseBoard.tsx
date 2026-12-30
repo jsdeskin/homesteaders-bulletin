@@ -15,13 +15,15 @@ export function BrowseBoard({ feed, category }: { feed: PublicFeed; category?: s
   const [search, setSearch] = useState("");
   const [city, setCity] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [kind,setKind]=useState("");
   const matched = useMemo(() => {
     const term = search.trim().toLowerCase();
     const local = city.trim().toLowerCase();
     return feed.items.filter(i => (!category || i.category === category)
+      && (!kind || i.kind===kind)
       && (!term || [i.title, i.grower, i.qty, categoryLabel[i.category]].join(" ").toLowerCase().includes(term))
       && (!local || i.city.toLowerCase().includes(local)));
-  }, [feed.items, category, search, city]);
+  }, [feed.items, category, search, city, kind]);
 
   return <>
     {!category && <section className="mb-6 md:mb-8">
@@ -66,22 +68,22 @@ export function BrowseBoard({ feed, category }: { feed: PublicFeed; category?: s
       {filtersOpen && <div className="mb-4 rounded-xl border border-line bg-paper p-4">
         <div className="form-grid">
           <label className="field">City (optional)<input placeholder="Enter city" value={city} onChange={e => setCity(e.target.value)} /></label>
-          <label className="field">Search terms<input placeholder="What are you looking for?" value={search} onChange={e => { setSearch(e.target.value); setQuery(e.target.value); }} /></label>
+          <label className="field">Listing type<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">All types</option><option value="sale">For sale</option><option value="wanted">Wanted / ISO</option><option value="trade">Trade</option><option value="free">Free</option></select></label><label className="field">Search terms<input placeholder="What are you looking for?" value={search} onChange={e => { setSearch(e.target.value); setQuery(e.target.value); }} /></label>
         </div>
-        <button className="mt-3 text-sm font-bold text-green" onClick={() => { setQuery(""); setSearch(""); setCity(""); }}>Clear filters</button>
+        <button className="mt-3 text-sm font-bold text-green" onClick={() => { setQuery(""); setSearch(""); setCity(""); setKind(""); }}>Clear filters</button>
       </div>}
       {matched.length === 0 ? <div className="empty-board">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#e7ede2] text-green"><SearchIcon /></div>
-        <h3>{feed.state === "setup" ? "The board is getting ready" : feed.state === "unavailable" ? "Listings are temporarily unavailable" : search || city ? "No matching listings" : "No listings yet"}</h3>
-        <p>{feed.state === "setup" ? "Real listings will appear here when local sellers can publish. We won’t show sample listings as real offers." : feed.state === "unavailable" ? "Please check back shortly." : search || city ? "Try a different search or clear your filters." : "Have something homegrown to share? Be the first when listing opens."}</p>
-        {search || city ? <button className="outline-btn" onClick={() => { setSearch(""); setQuery(""); setCity(""); }}>Clear filters</button> : <Link className="primary-btn" href={category === "meat" ? "/meat-shares/calculator" : "/post"}>{category === "meat" ? "Try the share calculator" : "Post a listing"}</Link>}
+        <h3>{feed.state === "setup" ? "The board is getting ready" : feed.state === "unavailable" ? "Listings are temporarily unavailable" : search || city || kind ? "No matching listings" : "No listings yet"}</h3>
+        <p>{feed.state === "setup" ? "Real listings will appear here when local sellers can publish. We won’t show sample listings as real offers." : feed.state === "unavailable" ? "Please check back shortly." : search || city || kind ? "Try a different search or clear your filters." : "Have something homegrown to share? Be the first when listing opens."}</p>
+        {search || city || kind ? <button className="outline-btn" onClick={() => { setSearch(""); setQuery(""); setCity(""); setKind(""); }}>Clear filters</button> : <Link className="primary-btn" href={category === "meat" ? "/meat-shares/calculator" : "/post"}>{category === "meat" ? "Try the share calculator" : "Post a listing"}</Link>}
       </div> : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {matched.map((item: Listing) => <article key={item.id} className="overflow-hidden rounded-xl border border-line bg-paper">
+        {matched.map((item: Listing) => <Link href={"/listing/"+item.id} key={item.id} className="overflow-hidden rounded-xl border border-line bg-paper hover:shadow-card">
           {/* Seller-owned storage photo only. Never substitute category imagery. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.photo_url} alt={item.title} loading="lazy" className="aspect-[4/3] w-full object-cover" />
-          <div className="p-3"><p className="text-xs text-muted">{categoryLabel[item.category]}</p><h3 className="font-bold leading-snug">{item.title}</h3><p className="font-extrabold text-green-d mt-2">{item.price}</p><p className="text-xs text-muted mt-1">{item.grower} · {item.city}</p><p className="text-xs text-muted">{item.qty}</p></div>
-        </article>)}
+          {item.photo_url?<img src={item.photo_url} alt={item.title} loading="lazy" className="aspect-[4/3] w-full object-cover" />:<div className="aspect-[4/3] grid place-items-center bg-panel text-green-d font-bold">Wanted / ISO</div>}
+          <div className="p-3"><p className="text-xs text-muted">{categoryLabel[item.category]}</p><h3 className="font-bold leading-snug">{item.title}</h3><p className="font-extrabold text-green-d mt-2">{item.price}</p>{item.category==="meat"&&item.kind==="sale"&&<p className="text-xs text-muted">Butcher fees excluded</p>}<p className="text-xs text-muted mt-1">{item.grower} · {item.city}</p><p className="text-xs text-muted">{item.qty}</p>{item.need_by&&<p className="text-xs font-bold mt-1">Need by {item.need_by}</p>}</div>
+        </Link>)}
       </div>}
       {!category && <div className="mt-5 flex flex-wrap justify-between items-center gap-3 rounded-xl border border-line bg-paper p-4">
         <div><h3 className="font-extrabold text-green-d">Buying an animal share?</h3><p className="text-sm text-muted">Get familiar with weights and estimated costs before contacting a seller.</p></div>

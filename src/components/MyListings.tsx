@@ -1,0 +1,16 @@
+"use client";
+import {useEffect,useState} from "react";
+import Link from "next/link";
+import {useBulletinAccount} from "@/lib/use-bulletin-account";
+type OwnListing={id:string;title:string;kind:string;status:string;quantity:number;expires_at:string;last_refreshed_at:string};
+export function MyListings(){
+  const {client,user,loading}=useBulletinAccount(),[items,setItems]=useState<OwnListing[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(""),[revision,setRevision]=useState(0);
+  const uid=user?.id;
+  const [clock,setClock]=useState(0);
+  useEffect(()=>{const first=setTimeout(()=>setClock(Date.now()),0);const timer=setInterval(()=>setClock(Date.now()),60000);return()=>{clearTimeout(first);clearInterval(timer);};},[]);
+  useEffect(()=>{if(!client||!uid)return;let active=true;client.from("bulletin_listings").select("id,title,kind,status,quantity,expires_at,last_refreshed_at").eq("seller_id",uid).order("created_at",{ascending:false}).then(({data,error})=>{if(active){setItems(data??[]);setError(error?"Could not load your listings.":"");}});return()=>{active=false;};},[client,uid,revision]);
+  if(loading)return <p>Loading your listings…</p>;
+  if(!client||!uid)return <div className="empty-board"><p>{client?"Sign in to manage your listings.":"Account management is disabled in this preview."}</p><Link href="/account" className="primary-btn">Your account</Link></div>;
+  async function action(id:string,command:string,quantity:number|null=null){if(!client)return;setBusy(id);setError("");const {error}=await client.rpc("bulletin_manage_listing",{p_id:id,p_action:command,p_quantity:quantity});setBusy("");if(error)setError(error.message);else setRevision(n=>n+1);}
+  return <div className="space-y-3"><Link href="/post" className="primary-btn">+ New listing</Link>{error&&<p role="alert">{error}</p>}{items.length===0&&<div className="empty-board"><p>No listings yet.</p></div>}{items.map(item=>{const expired=new Date(item.expires_at).getTime()<=clock,active=["active","pending"].includes(item.status),refreshable=item.status==="active"&&item.kind!=="wanted"&&(expired||new Date(item.last_refreshed_at).getTime()<=clock-7*86400000);return <article key={item.id} className="calculator-panel"><div className="flex justify-between gap-3"><h2 className="font-extrabold text-lg">{item.title}</h2><span className="text-sm font-bold text-green-d capitalize">{active&&expired?"Expired":item.status}</span></div><p className="text-sm text-muted mt-1">{item.quantity} available · {active?"Expires "+new Date(item.expires_at).toLocaleDateString("en-US",{timeZone:"America/Los_Angeles"}):"Not public"}</p>{active&&<div className="flex flex-wrap gap-2 mt-3">{item.kind!=="wanted"&&<><button disabled={busy===item.id} className="outline-btn" onClick={()=>void action(item.id,"quantity",Math.max(0,item.quantity-1))}>One less</button><button disabled={busy===item.id} className="outline-btn" onClick={()=>void action(item.id,"sold")}>Mark sold</button></>}{refreshable&&<button disabled={busy===item.id} className="primary-btn" onClick={()=>void action(item.id,"refresh")}>Refresh listing</button>}<button disabled={busy===item.id} className="outline-btn" onClick={()=>void action(item.id,"remove")}>Remove</button></div>}</article>;})}</div>;
+}

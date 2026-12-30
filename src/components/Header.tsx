@@ -33,8 +33,8 @@ export function Header() {
 
           {/* avatar / sign in */}
           <Link
-            href="/signin"
-            aria-label="Sign in"
+            href="/account"
+            aria-label="Your account"
             className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-panel text-muted"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
