@@ -8,11 +8,11 @@ export const categories: Category[] = [
   { key: "produce", label: "Produce", img: "/categories/produce.webp" },
   { key: "eggs", label: "Eggs", img: "/categories/eggs.webp" },
   { key: "dairy", label: "Dairy", img: "/categories/dairy.webp" },
-  { key: "meat", label: "Meat Shares", img: "/categories/livestock.webp" },
+  { key: "meat", label: "Meat Shares", img: "/categories/meat-shares.webp" },
   { key: "honey", label: "Honey", img: "/categories/honey.webp" },
   { key: "baked", label: "Baked Goods", img: "/categories/baked.webp" },
   { key: "soap", label: "Soap & Body", img: "/categories/soap.webp" },
-  { key: "livestock", label: "Livestock", img: "/categories/livestock.webp" },
+  { key: "livestock", label: "Livestock", img: "/categories/livestock-new.webp" },
   { key: "feed", label: "Feed & Supply", img: "/categories/feed.webp" },
 ];
 
