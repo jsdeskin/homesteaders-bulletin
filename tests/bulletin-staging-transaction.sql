@@ -171,6 +171,42 @@ begin
   exception when raise_exception then
     if sqlerrm not like '%similar active listing%' then raise; end if;
   end;
+  begin
+    perform public.bulletin_change_need_by(wanted_id,today+15);
+    raise exception 'QA: invalid request date allowed';
+  exception when raise_exception then
+    if sqlerrm not like '%within the next 14 days%' then raise; end if;
+  end;
+  begin
+    perform public.bulletin_change_need_by(wanted_id,today+3);
+    raise exception 'QA: immediate date extension allowed';
+  exception when raise_exception then
+    if sqlerrm not like '%once a week%' then raise; end if;
+  end;
+  perform public.bulletin_change_need_by(wanted_id,today+1);
+  if (select expires_at from public.bulletin_listings where id=wanted_id) is distinct from ((today+2)::timestamp at time zone 'America/Los_Angeles') then raise exception 'QA: shortened expiry incorrect'; end if;
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',buyer::text,true);
+  execute 'set local role authenticated';
+  begin
+    perform public.bulletin_change_need_by(wanted_id,today);
+    raise exception 'QA: non-owner changed deadline';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+  update public.bulletin_listings set need_by=today-1,expires_at=now()-interval '1 hour' where id=wanted_id;
+  perform set_config('request.jwt.claim.sub',seller::text,true);
+  execute 'set local role authenticated';
+  perform public.bulletin_change_need_by(wanted_id,today+10);
+  if (select expires_at from public.bulletin_listings where id=wanted_id) is distinct from ((today+11)::timestamp at time zone 'America/Los_Angeles') then raise exception 'QA: renewed expiry incorrect'; end if;
+  if (select status from public.bulletin_listings where id=wanted_id)<>'pending' then raise exception 'QA: renewal bypassed moderation'; end if;
+  perform public.bulletin_manage_listing(wanted_id,'sold');
+  begin
+    perform public.bulletin_change_need_by(wanted_id,today+1);
+    raise exception 'QA: fulfilled request renewed';
+  exception when raise_exception then
+    if sqlerrm <> 'This request cannot be renewed.' then raise; end if;
+  end;
   perform public.bulletin_manage_listing(listing_id,'quantity',2);
   if (select quantity from public.bulletin_listings where id=listing_id)<>2 then raise exception 'QA: quantity update failed'; end if;
   perform public.bulletin_manage_listing(listing_id,'sold');

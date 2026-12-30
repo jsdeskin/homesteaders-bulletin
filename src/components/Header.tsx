@@ -3,7 +3,7 @@ import Image from "next/image";
 
 export function Header() {
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-paper">
+    <header className="sticky top-0 z-30 border-b border-line bg-paper pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex max-w-[1350px] items-center gap-2.5 px-4 py-2.5 sm:px-6">
         <Link href="/" className="shrink-0">
           <Image

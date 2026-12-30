@@ -2,15 +2,69 @@
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import {useBulletinAccount} from "@/lib/use-bulletin-account";
-type OwnListing={id:string;title:string;kind:string;status:string;quantity:number;expires_at:string;last_refreshed_at:string};
+import {pacificDay,plusDays} from "@/lib/listing-draft";
+type OwnListing={id:string;title:string;kind:string;status:string;quantity:number;expires_at:string;last_refreshed_at:string;need_by:string|null};
+
 export function MyListings(){
-  const {client,user,loading}=useBulletinAccount(),[items,setItems]=useState<OwnListing[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(""),[revision,setRevision]=useState(0);
+  const {client,user,loading,verified}=useBulletinAccount();
   const uid=user?.id;
-  const [clock,setClock]=useState(0);
+  const [result,setResult]=useState<{key:string;items:OwnListing[];error:string}|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(""),[revision,setRevision]=useState(0);
+  const [clock,setClock]=useState(0),[edit,setEdit]=useState<{id:string;date:string}|null>(null),[notice,setNotice]=useState("");
+  const key=uid+":"+revision;
   useEffect(()=>{const first=setTimeout(()=>setClock(Date.now()),0);const timer=setInterval(()=>setClock(Date.now()),60000);return()=>{clearTimeout(first);clearInterval(timer);};},[]);
-  useEffect(()=>{if(!client||!uid)return;let active=true;client.from("bulletin_listings").select("id,title,kind,status,quantity,expires_at,last_refreshed_at").eq("seller_id",uid).order("created_at",{ascending:false}).then(({data,error})=>{if(active){setItems(data??[]);setError(error?"Could not load your listings.":"");}});return()=>{active=false;};},[client,uid,revision]);
-  if(loading)return <p>Loading your listings…</p>;
+  useEffect(()=>{
+    if(!client||!uid)return;
+    let active=true;
+    client.from("bulletin_listings").select("id,title,kind,status,quantity,expires_at,last_refreshed_at,need_by").eq("seller_id",uid).order("created_at",{ascending:false}).then(({data,error})=>{
+      if(active)setResult({key,items:data??[],error:error?"Could not load your listings.":""});
+    });
+    return()=>{active=false;};
+  },[client,uid,key]);
+  if(loading)return <p role="status">Loading your listings…</p>;
   if(!client||!uid)return <div className="empty-board"><p>{client?"Sign in to manage your listings.":"Account management is disabled in this preview."}</p><Link href="/account" className="primary-btn">Your account</Link></div>;
-  async function action(id:string,command:string,quantity:number|null=null){if(!client)return;setBusy(id);setError("");const {error}=await client.rpc("bulletin_manage_listing",{p_id:id,p_action:command,p_quantity:quantity});setBusy("");if(error)setError(error.message);else setRevision(n=>n+1);}
-  return <div className="space-y-3"><Link href="/post" className="primary-btn">+ New listing</Link>{error&&<p role="alert">{error}</p>}{items.length===0&&<div className="empty-board"><p>No listings yet.</p></div>}{items.map(item=>{const expired=new Date(item.expires_at).getTime()<=clock,active=["active","pending"].includes(item.status),refreshable=item.status==="active"&&item.kind!=="wanted"&&(expired||new Date(item.last_refreshed_at).getTime()<=clock-7*86400000);return <article key={item.id} className="calculator-panel"><div className="flex justify-between gap-3"><h2 className="font-extrabold text-lg">{item.title}</h2><span className="text-sm font-bold text-green-d capitalize">{active&&expired?"Expired":item.status}</span></div><p className="text-sm text-muted mt-1">{item.quantity} available · {active?"Expires "+new Date(item.expires_at).toLocaleDateString("en-US",{timeZone:"America/Los_Angeles"}):"Not public"}</p>{active&&<div className="flex flex-wrap gap-2 mt-3">{item.kind!=="wanted"&&<><button disabled={busy===item.id} className="outline-btn" onClick={()=>void action(item.id,"quantity",Math.max(0,item.quantity-1))}>One less</button><button disabled={busy===item.id} className="outline-btn" onClick={()=>void action(item.id,"sold")}>Mark sold</button></>}{refreshable&&<button disabled={busy===item.id} className="primary-btn" onClick={()=>void action(item.id,"refresh")}>Refresh listing</button>}<button disabled={busy===item.id} className="outline-btn" onClick={()=>void action(item.id,"remove")}>Remove</button></div>}</article>;})}</div>;
+  async function action(id:string,command:string,quantity:number|null=null){
+    if(!client)return;
+    setBusy(id);setError("");setNotice("");
+    const {error}=await client.rpc("bulletin_manage_listing",{p_id:id,p_action:command,p_quantity:quantity});
+    setBusy("");
+    if(error)setError(error.message);else{setNotice("Listing updated.");setRevision(n=>n+1);}
+  }
+  async function updateNeedBy(id:string,date:string){
+    if(!client)return;
+    setBusy(id);setError("");setNotice("");
+    const {error}=await client.rpc("bulletin_change_need_by",{p_id:id,p_need_by:date});
+    setBusy("");
+    if(error)setError(error.message);else{setEdit(null);setNotice("Need-by date updated.");setRevision(n=>n+1);}
+  }
+  const current=result?.key===key?result:null;
+  const today=clock?pacificDay(new Date(clock)):null;
+  return <div className="space-y-3">
+    <Link href="/post" className="primary-btn">+ New listing</Link>
+    {(error||current?.error)&&<p role="alert">{error||current?.error}</p>}
+    {notice&&<p role="status">{notice}</p>}
+    {!current?<p role="status">Loading your listings…</p>:current.items.length===0&&!current.error?<div className="empty-board"><p>No listings yet.</p></div>:current.items.map(item=>{
+      const expired=clock>0&&new Date(item.expires_at).getTime()<=clock;
+      const manageable=["active","pending"].includes(item.status);
+      const wanted=item.kind==="wanted";
+      const refreshable=verified&&item.status==="active"&&!wanted&&(expired||clock>0&&new Date(item.last_refreshed_at).getTime()<=clock-7*86400000);
+      const endLabel=wanted?"Mark fulfilled":"Mark sold";
+      const status=wanted&&item.status==="sold"?"Fulfilled":manageable&&expired?"Expired":item.status;
+      return <article key={item.id} className="calculator-panel">
+        <div className="flex justify-between gap-3"><h2 className="font-extrabold text-lg break-words">{item.title}</h2><span className="text-sm font-bold text-green-d capitalize">{status}</span></div>
+        <p className="text-sm text-muted mt-1">{wanted?item.quantity+" needed":item.quantity+" available"} · {manageable?(wanted?"Need by "+item.need_by:"Expires "+new Date(item.expires_at).toLocaleDateString("en-US",{timeZone:"America/Los_Angeles"})):"Not public"}</p>
+        {manageable&&<div className="flex flex-wrap gap-2 mt-3">
+          {!wanted&&<button disabled={!!busy} className="outline-btn" onClick={()=>void action(item.id,"quantity",Math.max(0,item.quantity-1))}>One less</button>}
+          <button disabled={!!busy} className="outline-btn" onClick={()=>void action(item.id,"sold")}>{endLabel}</button>
+          {refreshable&&<button disabled={!!busy} className="primary-btn" onClick={()=>void action(item.id,"refresh")}>Refresh listing</button>}
+          {wanted&&verified&&today&&<button disabled={!!busy} className="primary-btn" onClick={()=>{setError("");setEdit({id:item.id,date:expired?today:item.need_by??today});}}>{expired?"Renew request":"Change need-by date"}</button>}
+          <button disabled={!!busy} className="outline-btn" onClick={()=>void action(item.id,"remove")}>Remove</button>
+        </div>}
+        {wanted&&manageable&&today&&edit?.id===item.id&&<form className="mt-4 border-t border-line pt-4 space-y-3" onSubmit={e=>{e.preventDefault();void updateNeedBy(item.id,edit.date);}}>
+          <label className="field">New need-by date<input type="date" min={today} max={plusDays(today,14)} required value={edit.date} onChange={e=>setEdit({id:item.id,date:e.target.value})}/></label>
+          <p className="fine-print">Requests expire automatically at the end of this date, Pacific time. Extend once a week or after expiration.</p>
+          <div className="flex flex-wrap gap-2"><button className="primary-btn" disabled={!!busy}>Save date</button><button className="outline-btn" type="button" disabled={!!busy} onClick={()=>setEdit(null)}>Cancel</button></div>
+        </form>}
+      </article>;
+    })}
+  </div>;
 }

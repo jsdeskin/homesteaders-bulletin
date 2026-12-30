@@ -23,7 +23,7 @@ grant select,insert,delete on storage.objects to authenticated;
 grant select on storage.objects to anon;
 insert into auth.users values ('${seller}','seller@example.test','+10000000000',now(),now()),('${other}','other@example.test',null,now(),null);
 `);
-for(const file of ['20261230214221_bulletin_foundation.sql','20261230214225_coordination.sql','20261230214228_ai_draft_quota.sql','20261230214437_bulletin_security_hardening.sql','20261230220214_bulletin_moderation_dashboard.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+for(const file of ['20261230214221_bulletin_foundation.sql','20261230214225_coordination.sql','20261230214228_ai_draft_quota.sql','20261230214437_bulletin_security_hardening.sql','20261230220214_bulletin_moderation_dashboard.sql','20261230221146_bulletin_wanted_renewal.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
 async function as(role,uid=''){await db.exec(`reset role; select set_config('request.jwt.claim.sub','${uid}',false); set role ${role};`)}
 async function count(sql){return Number((await db.query(sql)).rows[0].count)}
 async function denied(sql){await assert.rejects(()=>db.exec(sql))}
@@ -95,6 +95,22 @@ await db.exec(`select public.bulletin_manage_listing('${id}','quantity',2)`);
 await db.exec(insert(seller,'Wanted carrots','Looking for fresh carrots'));
 assert.equal(await count("select count(*) from public.bulletin_listings where kind='wanted' and expires_at>now()"),1);
 await denied(insert(seller,'Wanted carrots','Another carrot request'));
+const wantedId=(await db.query("select id from public.bulletin_listings where kind='wanted'")).rows[0].id;
+const today="(now() at time zone 'America/Los_Angeles')::date";
+await denied(`select public.bulletin_change_need_by('${wantedId}',${today}+15)`);
+await denied(`select public.bulletin_change_need_by('${wantedId}',${today}+3)`);
+await db.exec(`select public.bulletin_change_need_by('${wantedId}',${today}+1)`);
+assert.equal(await count(`select count(*) from public.bulletin_listings where id='${wantedId}' and expires_at=((${today}+2)::timestamp at time zone 'America/Los_Angeles') and status='pending'`),1);
+await as('authenticated',other);
+await denied(`select public.bulletin_change_need_by('${wantedId}',${today}+1)`);
+await as('anon');
+await denied(`select public.bulletin_change_need_by('${wantedId}',${today}+1)`);
+await db.exec(`reset role; update public.bulletin_listings set need_by=${today}-1,expires_at=now()-interval '1 hour' where id='${wantedId}'`);
+await as('authenticated',seller);
+await db.exec(`select public.bulletin_change_need_by('${wantedId}',${today}+10)`);
+assert.equal(await count(`select count(*) from public.bulletin_listings where id='${wantedId}' and status='pending' and expires_at=((${today}+11)::timestamp at time zone 'America/Los_Angeles')`),1);
+await db.exec(`select public.bulletin_manage_listing('${wantedId}','sold')`);
+await denied(`select public.bulletin_change_need_by('${wantedId}',${today}+1)`);
 await denied(`select public.bulletin_manage_listing('${id}','quantity',10)`);
 await db.exec(`select public.bulletin_manage_listing('${id}','sold')`);
 await as('anon');
