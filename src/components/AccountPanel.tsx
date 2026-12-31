@@ -1,11 +1,12 @@
 "use client";
 import {useEffect,useState} from "react";
+import type {SupabaseClient} from "@supabase/supabase-js";
 import Link from "next/link";
 import {useBulletinAccount,type Profile} from "@/lib/use-bulletin-account";
 import {paymentMethods} from "@/lib/listing-draft";
 export function AccountPanel(){
   const {client,user,profile,setProfile,loading,verified}=useBulletinAccount();
-  const [email,setEmail]=useState(""),[phone,setPhone]=useState(""),[code,setCode]=useState(""),[sent,setSent]=useState(false);
+  const [phone,setPhone]=useState(""),[code,setCode]=useState(""),[sent,setSent]=useState(false);
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
   const [moderatorId,setModeratorId]=useState<string|null>(null);
   const userId=user?.id;
@@ -18,9 +19,7 @@ export function AccountPanel(){
   async function run(operation:()=>Promise<void>){setBusy(true);setNotice("");try{await operation();}catch(e){setNotice(e instanceof Error?e.message:"Please try again.");}finally{setBusy(false);}}
   if(!client)return <div className="calculator-panel"><h2 className="text-xl font-bold text-green-d">Account setup</h2><p className="mt-2 text-muted">This development preview is not connected to an account database. Explore the posting form while secure verification is being configured.</p><Link href="/post" className="primary-btn mt-5">Explore posting</Link></div>;
   if(loading)return <p role="status">Checking your account…</p>;
-  if(!user)return <form className="calculator-panel space-y-4" onSubmit={e=>{e.preventDefault();void run(async()=>{const {error}=await client.auth.signInWithOtp({email,options:{emailRedirectTo:window.location.origin+"/account"}});if(error)throw error;setNotice("Check your email for the secure sign-in link.");});}}>
-    <h2 className="text-xl font-bold text-green-d">Sign in or create an account</h2><p className="text-muted">Browse without an account. Verify your email and phone before posting.</p><label className="field">Email address<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label><button className="primary-btn w-full" disabled={busy}>Send sign-in link</button><p role="status">{notice}</p>
-  </form>;
+  if(!user)return <EmailSignIn client={client}/>;
   return <div className="space-y-4">
     <section className="calculator-panel"><h2 className="text-xl font-bold text-green-d">Account verification</h2><p className="mt-3 text-sm">Email: {user.email_confirmed_at?"Verified":"Not verified"}</p><p className="text-sm">Phone: {user.phone_confirmed_at?"Verified":"Not verified"}</p>
     {!user.phone_confirmed_at&&<form className="mt-4 space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{const normalized=phone.replace(/[\s()-]/g,"");if(!/^\+1\d{10}$/.test(normalized))throw new Error("Enter a US number starting with +1.");const {error}=await client.auth.updateUser({phone:normalized});if(error)throw error;setPhone(normalized);setSent(true);setNotice("Check your phone for a verification code.");});}}><label className="field">Mobile number<input type="tel" autoComplete="tel" placeholder="+15095550123" value={phone} onChange={e=>{setPhone(e.target.value);setSent(false);}} required/></label><button className="outline-btn" disabled={busy}>Send code</button></form>}
@@ -29,6 +28,54 @@ export function AccountPanel(){
     <ProfileEditor key={user.id+":"+(profile?.display_name??"new")} profile={profile} userId={user.id} verified={verified} onSave={async p=>{const {id,...fields}=p;const {error}=profile?await client.from("bulletin_profiles").update(fields).eq("id",id):await client.from("bulletin_profiles").insert(p);if(error)throw error;setProfile(p);}}/>
     <div className="flex flex-wrap gap-2"><Link href="/my-listings" className="outline-btn">My listings</Link>{verified&&moderatorId===user.id&&<Link href="/moderation" className="outline-btn">Moderation</Link>}<button className="outline-btn" disabled={busy} onClick={()=>void run(async()=>{const {error}=await client.auth.signOut();if(error)throw error;})}>Sign out</button></div>
   </div>;
+}
+/** Link mode is compatible with default SMTP; enable codes only with matching mail templates. */
+const emailCodeEnabled=process.env.NEXT_PUBLIC_BULLETIN_EMAIL_CODE_ENABLED==="true";
+function EmailSignIn({client}:{client:SupabaseClient}){
+  const [email,setEmail]=useState(""),[sentTo,setSentTo]=useState(""),[code,setCode]=useState("");
+  const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[resendAt,setResendAt]=useState(0),[clock,setClock]=useState(0);
+  useEffect(()=>{
+    if(!resendAt)return;
+    const timer=window.setInterval(()=>setClock(Date.now()),1000);
+    return ()=>window.clearInterval(timer);
+  },[resendAt]);
+  const waitSeconds=Math.max(0,Math.ceil((resendAt-clock)/1000));
+  async function sendCode(address:string){
+    setBusy(true);setNotice("");
+    try{
+      const normalized=address.trim();
+      const {error}=await client.auth.signInWithOtp({email:normalized,options:{emailRedirectTo:window.location.origin+"/account"}});
+      if(error)throw error;
+      const now=Date.now();setClock(now);setResendAt(now+60_000);setSentTo(normalized);setCode("");
+      setNotice(emailCodeEnabled?"Code sent. Check your inbox and spam folder.":"Sign-in email sent. Check your inbox and spam folder.");
+    }catch(e){setNotice(e instanceof Error?e.message:"Could not send a sign-in email. Try again.");}finally{setBusy(false);}
+  }
+  async function verifyCode(){
+    setBusy(true);setNotice("");
+    try{
+      const {error}=await client.auth.verifyOtp({email:sentTo,token:code,type:"email"});
+      if(error)throw error;
+      setCode("");setNotice("Email verified. Opening your account…");
+    }catch(e){setNotice(e instanceof Error?e.message:"Could not verify the code. Try again.");}finally{setBusy(false);}
+  }
+  return <section className="calculator-panel space-y-4">
+    <h2 className="text-xl font-bold text-green-d">{sentTo?(emailCodeEnabled?"Enter your email code":"Check your email"):"Sign in or create an account"}</h2>
+    {!sentTo?<form className="space-y-4" onSubmit={e=>{e.preventDefault();void sendCode(email);}}>
+      <p className="text-muted">Browse without an account. Verify your email and phone before posting.</p>
+      <label className="field">Email address<input type="email" autoComplete="email" autoCapitalize="none" value={email} onChange={e=>setEmail(e.target.value)} required/></label>
+      <button className="primary-btn w-full" disabled={busy}>{busy?"Sending…":emailCodeEnabled?"Send email code":"Send sign-in email"}</button>
+    </form>:emailCodeEnabled?<form className="space-y-4" onSubmit={e=>{e.preventDefault();void verifyCode();}}>
+      <p className="text-muted">We sent a one-time code to <strong className="break-all">{sentTo}</strong>. Enter it here without leaving the Bulletin.</p>
+      <label className="field">Email verification code<input type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,6))} required/></label>
+      <button className="primary-btn w-full" disabled={busy||code.length!==6}>{busy?"Please wait…":"Verify email"}</button>
+      <div className="flex flex-wrap gap-2"><button type="button" className="outline-btn" disabled={busy||waitSeconds>0} onClick={()=>void sendCode(sentTo)}>{waitSeconds>0?`Resend in ${waitSeconds}s`:"Resend code"}</button><button type="button" className="outline-btn" disabled={busy} onClick={()=>{setSentTo("");setCode("");setNotice("");}}>Use a different email</button></div>
+    </form>:<div className="space-y-4">
+      <p className="text-muted">Open the latest sign-in email sent to <strong className="break-all">{sentTo}</strong> and tap its link. Continue in the Bulletin page that opens from the email, even if it opens in another tab or browser.</p>
+      <p className="text-sm text-muted">If you already opened the link, do not request another email. Return to the page opened by that link to finish verification.</p>
+      <div className="flex flex-wrap gap-2"><button type="button" className="outline-btn" disabled={busy||waitSeconds>0} onClick={()=>void sendCode(sentTo)}>{waitSeconds>0?`Resend in ${waitSeconds}s`:"Resend email"}</button><button type="button" className="outline-btn" disabled={busy} onClick={()=>{setSentTo("");setCode("");setNotice("");}}>Use a different email</button></div>
+    </div>}
+    <p role="status" aria-live="polite" className="text-sm">{notice}</p>
+  </section>;
 }
 function ProfileEditor({profile,userId,verified,onSave}:{profile:Profile|null;userId:string;verified:boolean;onSave:(p:Profile)=>Promise<void>}){
   const [name,setName]=useState(profile?.display_name??""),[city,setCity]=useState(profile?.city??""),[methods,setMethods]=useState<string[]>(profile?.payment_methods??[]),[isPublic,setPublic]=useState(profile?.is_public??false),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
