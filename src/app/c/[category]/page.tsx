@@ -17,7 +17,7 @@ async function CategoryBoard({ params,searchParams }: { params: Promise<{categor
   await connection();
   const filters=parseBrowseFilters(await searchParams);
   return <>
-    <Link href={browseUrl("/",{...filters,species:"",traits:[],share:"",purpose:"",page:1})} className="back-link">← Explore</Link>
+    <Link href={browseUrl("/",{...filters,species:"",traits:[],share:"",purpose:"",food:"",page:1})} className="back-link">← Explore</Link>
     <h1 className="page-title mt-3 mb-5">{categoryLabel[category]}</h1>
     <BrowseBoard key={JSON.stringify(filters)} category={category} feed={await getPublicFeed(undefined,filters,category)} filters={filters} />
   </>;

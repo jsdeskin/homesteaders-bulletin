@@ -46,3 +46,13 @@ test("explicit interstate location, leading zero ZIP, no state inferred from bre
   const unknown=guidedDraft("Soy-free Idaho Pasture Pig piglets for sale, $120 each.");
   assert.equal(unknown.state,null);assert.equal(unknown.kind,"sale");
 });
+
+test("priority category details and paused Dairy",()=>{
+  const pigs=guidedDraft("Six fair pig barrows for sale, $150 per head. Pickup in Entiat, WA 98822.");
+  assert.equal(pigs.category,"livestock");assert.equal(pigs.livestock_sex,"barrow");assert.equal(pigs.livestock_purpose,"fair_project");assert.equal(pigs.price_unit,"head");
+  const eggs=guidedDraft("Four dozen duck eggs available at $6 per dozen. Pickup in Entiat, WA 98822.");
+  assert.equal(eggs.category,"eggs");assert.equal(eggs.food_kind,"duck_eggs");assert.equal(eggs.price_unit,"dozen");assert.equal(eggs.quantity,4);
+  const baked=guidedDraft("Six sourdough loaves available, $12 per loaf. Pickup in Entiat, WA 98822.");
+  assert.equal(baked.category,"baked");assert.equal(baked.food_kind,"bread");assert.equal(baked.quantity,6);assert.equal(baked.price_unit,"loaf");
+  assert.equal(guidedDraft("Pasteurized cheese available for pickup.").allowed,false);
+});

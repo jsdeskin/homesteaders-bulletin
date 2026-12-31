@@ -7,7 +7,7 @@ const ssrOnly=process.env.BROWSER_TEST_SSR_ONLY==='true';
 const rows=[
   {id:'11111111-0000-4000-8000-000000000001',title:'Wanted garden carrots',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
   {id:'11111111-0000-4000-8000-000000000002',title:'Wanted seed potatoes',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
-  {id:'11111111-0000-4000-8000-000000000003',title:'Wanted farm eggs',city:'Wenatchee',postal_code:'98801',approximate_lat:47.4315,approximate_lng:-120.345,category:'eggs',production_traits:['pasture_raised']}
+  {id:'11111111-0000-4000-8000-000000000003',title:'Wanted farm eggs',city:'Wenatchee',postal_code:'98801',approximate_lat:47.4315,approximate_lng:-120.345,category:'eggs',production_traits:['pasture_raised'],food_kind:'duck_eggs'}
 ].map(r=>({...r,seller_id:r.category==='eggs'?'b0000000-0000-4000-8000-000000000000':'a0000000-0000-4000-8000-000000000000',description:'Local browser test only',kind:'wanted',state:'WA',quantity:1,price_usd:null,price_unit:null,species:null,share_size:null,processing_date:null,butcher_rate:null,butcher_flat_fee:null,butcher_fee_scope:null,need_by:'2027-01-05',photo_path:null,created_at:'2026-12-30T12:00:00Z',expires_at:'2027-01-06T08:00:00Z',grower:'Local test',payment_methods:[],distance_miles:null}));
 const received=[];
 const feed=createServer(async(req,res)=>{
@@ -21,10 +21,10 @@ const feed=createServer(async(req,res)=>{
     res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(rows.filter(r=>!seller||r.seller_id===seller)));return;
   }
   if(url.pathname==='/rest/v1/bulletin_zip_centroids'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify([{latitude:47.9791,longitude:-120.6233}]));return;}
-  if(url.pathname!=='/rest/v1/rpc/bulletin_search_feed_v3'){res.writeHead(404);res.end('{}');return;}
+  if(url.pathname!=='/rest/v1/rpc/bulletin_search_feed_v4'){res.writeHead(404);res.end('{}');return;}
   let raw='';for await(const chunk of req)raw+=chunk;
   const f=JSON.parse(raw);received.push(f);
-  const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_kind||r.kind===f.p_kind)&&(!f.p_traits||f.p_traits.every(t=>(r.production_traits??[]).includes(t)))&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_state||r.state===f.p_state)&&(!f.p_zip||f.p_radius===0||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
+  const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_kind||r.kind===f.p_kind)&&(!f.p_food_kind||r.food_kind===f.p_food_kind)&&(!f.p_traits||f.p_traits.every(t=>(r.production_traits??[]).includes(t)))&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_state||r.state===f.p_state)&&(!f.p_zip||f.p_radius===0||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(matched));
 });
 feed.listen(0,'127.0.0.1');await once(feed,'listening');
@@ -138,6 +138,31 @@ try{
     await page.waitForURL(/\/post\?kind=wanted/);
     assert.equal(await page.getByRole('button',{name:'Wanted / ISO',exact:true}).getAttribute('aria-pressed'),'true');
     assert.equal(await page.getByRole('combobox',{name:'Category',exact:true}).inputValue(),'eggs');
+    await page.goto(base+'/c/livestock');
+    await page.getByRole('link',{name:'Fair pigs',exact:true}).click();
+    await page.waitForURL(/species=pig.*purpose=fair_project/);
+    await page.getByRole('link',{name:'+ Post livestock',exact:true}).click();
+    await page.waitForURL(/post\?category=livestock.*species=pig.*purpose=fair_project/);
+    assert.equal(await page.getByRole('combobox',{name:/Farm animal/}).inputValue(),'pig');
+    assert.equal(await page.getByRole('combobox',{name:/Purpose/}).inputValue(),'fair_project');
+    await page.getByRole('combobox',{name:/^Sex/}).selectOption('barrow');
+    assert.equal(await page.getByRole('combobox',{name:'Per',exact:true}).inputValue(),'head');
+    assert.equal(await page.getByRole('combobox',{name:/Category/}).locator('option[value="dairy"]').count(),0);
+    await page.goto(base+'/c/eggs');
+    await page.getByRole('link',{name:'Duck eggs',exact:true}).click();
+    await page.waitForURL(/food=duck_eggs/);
+    await page.getByRole('link',{name:'+ Post eggs',exact:true}).click();
+    assert.equal(await page.getByRole('combobox',{name:/Type of eggs/}).inputValue(),'duck_eggs');
+    assert.equal(await page.getByRole('combobox',{name:'Per',exact:true}).inputValue(),'dozen');
+    await page.goto(base+'/c/baked');
+    await page.getByRole('link',{name:'Bread & sourdough',exact:true}).click();
+    await page.waitForURL(/food=bread/);
+    await page.getByRole('link',{name:'+ Post baked goods',exact:true}).click();
+    assert.equal(await page.getByRole('combobox',{name:/Type of baked goods/}).inputValue(),'bread');
+    await page.getByRole('combobox',{name:'Per',exact:true}).selectOption('loaf');
+    await page.getByLabel('Ingredients / allergen notes').fill('Contains wheat');
+    await page.goto(base);
+    assert.equal(await page.getByRole('link',{name:'Dairy',exact:true}).count(),0);
     await page.close();
   }
   assert.ok(received.some(f=>f.p_zip==='98822'&&f.p_radius===5&&f.p_sort==='nearest'));

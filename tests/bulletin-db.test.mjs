@@ -297,5 +297,40 @@ await db.exec(`select public.bulletin_edit_listing('${traitListing.id}','${trait
 assert.equal((await db.query("select status from public.bulletin_listings where state='ID'")).rows[0].status,'pending');
 await as('anon');
 assert.equal(await count("select count(*) from public.bulletin_search_feed_v3(p_traits=>array['non_gmo_feed'])"),0);
+// Test the three priority categories with real Postgres policies, in memory only.
+const prioritySeller='77777777-7777-4777-8777-777777777777';
+await db.exec(`reset role; insert into auth.users values ('${prioritySeller}','priority@example.test','+10000000007',now(),now());`);
+await as('authenticated',prioritySeller);
+await db.exec(`insert into public.bulletin_profiles(id,display_name,city,state,is_public) values ('${prioritySeller}','Priority test seller','Entiat','WA',true)`);
+const priorityItems=[
+  {id:'88888888-8888-4888-8888-888888888881',category:'livestock',title:'Fair pig barrows',desc:'Barrows ready for independent fair project consideration.',unit:'head',price:150,extra:"species,livestock_sex,livestock_purpose,livestock_breed",values:"'pig','barrow','fair_project','Hereford'"},
+  {id:'88888888-8888-4888-8888-888888888882',category:'eggs',title:'Duck eggs',desc:'Own flock direct pickup at the farm.',unit:'half_dozen',price:5,extra:"food_kind,food_notes,own_flock_farm_pickup",values:"'duck_eggs','Mixed shell colors',true"},
+  {id:'88888888-8888-4888-8888-888888888883',category:'baked',title:'Sourdough loaves',desc:'Freshly baked loaves for pickup by arrangement.',unit:'loaf',price:12,extra:"food_kind,food_notes",values:"'bread','Contains wheat'"}
+];
+for(const item of priorityItems){
+  const path=prioritySeller+'/'+item.id+'/99999999-9999-4999-8999-999999999999.webp';
+  await db.exec(`insert into storage.objects(bucket_id,name) values ('bulletin-photos','${path}')`);
+  await db.exec(`insert into public.bulletin_listings(id,seller_id,kind,category,title,description,city,postal_code,quantity,price_usd,price_unit,photo_path,lawful_attestation,${item.extra}) values ('${item.id}','${prioritySeller}','sale','${item.category}','${item.title}','${item.desc}','Entiat','98822',5,${item.price},'${item.unit}','${path}',true,${item.values})`);
+}
+await denied(`insert into public.bulletin_listings(seller_id,kind,category,title,description,city,postal_code,quantity,need_by,lawful_attestation) values ('${prioritySeller}','wanted','dairy','Wanted legal cheese','Looking for pasteurized cheese','Entiat','98822',1,${needBy},true)`);
+const bakedId=priorityItems[2].id, bakedRevision=(await db.query("select content_revision from public.bulletin_listings where id=$1",[bakedId])).rows[0].content_revision;
+await denied(`select public.bulletin_edit_listing('${bakedId}','${bakedRevision}','{"food_kind":"duck_eggs"}')`);
+await denied(`select public.bulletin_edit_listing('${bakedId}','${bakedRevision}','{"food_notes":"Visit https://example.test"}')`);
+await db.exec(`select public.bulletin_edit_listing('${bakedId}','${bakedRevision}','{"food_notes":"Contains wheat and eggs"}')`);
+await as('authenticated',moderator);
+const queue=(await db.query("select public.bulletin_moderation_queue('pending') as queue")).rows[0].queue;
+for(const item of priorityItems){
+  const q=queue.find(x=>x.id===item.id);assert.ok(q);
+  if(item.category==='baked')assert.equal(q.food_notes,'Contains wheat and eggs');
+  await db.exec(`select public.bulletin_moderate_listing_versioned('${item.id}','${q.content_revision}','approve','Review in isolated test')`);
+}
+await as('anon');
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v4(p_category=>'livestock',p_species=>'pig',p_purpose=>'fair_project')"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v4(p_category=>'eggs',p_food_kind=>'duck_eggs')"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v4(p_category=>'baked',p_food_kind=>'bread')"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v4(p_category=>'baked',p_food_kind=>'duck_eggs')"),0);
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v4(p_category=>'dairy')"),0);
+assert.equal(await count("select count(*) from public.bulletin_public_feed where food_notes='Contains wheat and eggs'"),1);
 await db.close();
+console.log('Priority livestock, eggs, baked goods, moderation, search and paused Dairy checks passed.');
 console.log('Database role, private storage, verification, moderation, wanted expiry, ZIP-radius search, revision-safe edits, account restrictions and appeals, duplicate, listing management, private coordination, unread and mute state, optional livestock details, and AI quota checks passed.');

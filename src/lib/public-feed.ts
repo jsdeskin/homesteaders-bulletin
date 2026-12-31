@@ -10,7 +10,7 @@ export type PublicFeed={items:Listing[];state:"ready"|"setup"|"unavailable"|"inv
 type FeedRow={
   id:string;seller_id:string;title:string;description:string;kind:Listing["kind"];category:string;city:string;state:string;quantity:number;
   price_usd:number|null;price_unit:keyof typeof unitLabels|null;species:string|null;share_size:string|null;processing_date:string|null;livestock_breed?:string|null;livestock_age?:string|null;livestock_sex?:string|null;livestock_purpose?:string|null;
-  production_traits?:string[];butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;photo_path:string|null;
+  production_traits?:string[];food_kind?:string|null;food_notes?:string|null;butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;photo_path:string|null;
   created_at:string;expires_at:string;grower:string;postal_code:string;approximate_lat?:number|null;approximate_lng?:number|null;distance_miles?:number|null;payment_methods:(keyof typeof paymentMethods)[];
 };
 function readClient(){
@@ -23,10 +23,10 @@ export async function getPublicFeed(id?:string,filters:BrowseFilters=defaultFilt
   if(!validSearchZip(filters.zip))return {items:[],state:"invalid_location"};
   const client=readClient();if(!client)return {items:[],state:"setup"};
   try{
-    const {data,error}=id?await client.from("bulletin_public_feed").select("*").eq("id",id).limit(1):sellerId?await client.from("bulletin_public_feed").select("*").eq("seller_id",sellerId).order("created_at",{ascending:false}).order("id",{ascending:true}).range((filters.page-1)*pageSize,filters.page*pageSize):await client.rpc("bulletin_search_feed_v3",{
+    const {data,error}=id?await client.from("bulletin_public_feed").select("*").eq("id",id).limit(1):sellerId?await client.from("bulletin_public_feed").select("*").eq("seller_id",sellerId).order("created_at",{ascending:false}).order("id",{ascending:true}).range((filters.page-1)*pageSize,filters.page*pageSize):await client.rpc("bulletin_search_feed_v4",{
       p_zip:filters.zip||null,p_radius:filters.radius,p_category:category||null,p_kind:filters.kind||null,
       p_query:filters.query||null,p_city:filters.city||null,p_species:filters.species||null,
-      p_traits:filters.traits.length?filters.traits:null,p_share_size:filters.share||null,p_purpose:filters.purpose||null,
+      p_traits:filters.traits.length?filters.traits:null,p_share_size:filters.share||null,p_purpose:filters.purpose||null,p_food_kind:filters.food||null,
       p_sort:filters.sort,p_state:filters.state||null,p_offset:(filters.page-1)*pageSize
     });
     if(error||!data)return {items:[],state:"unavailable"};
@@ -42,9 +42,9 @@ export async function getPublicFeed(id?:string,filters:BrowseFilters=defaultFilt
     const items:Listing[]=rows.filter(r=>r.kind==="wanted"||r.photo_path&&photos.has(r.photo_path)).map(r=>({
       id:r.id,seller_id:r.seller_id,title:r.title,description:r.description,kind:r.kind,category:r.category,city:r.city+", "+r.state,
       grower:r.grower,postal_code:r.postal_code,approximate_lat:r.approximate_lat??null,approximate_lng:r.approximate_lng??null,distance_miles:r.distance_miles??null,rate:r.price_usd,price_unit:r.price_unit,price:r.kind==="sale"&&r.price_usd&&r.price_unit?usd(r.price_usd)+" / "+unitLabels[r.price_unit]:r.kind==="wanted"?"Wanted":r.kind==="free"?"Free":"Trade",
-      qty:r.quantity+(r.kind==="wanted"?" needed":r.category==="meat"?" share(s) available":" available"),photo_url:r.photo_path?photos.get(r.photo_path)??null:null,
+      qty:r.quantity+(r.kind==="wanted"?" needed":r.category==="meat"?" share(s) available":r.category==="livestock"?" animal(s) available":r.kind==="sale"&&r.price_unit&&["dozen","half_dozen","loaf","pack"].includes(r.price_unit)?" "+({dozen:"dozen",half_dozen:"half-dozen pack(s)",loaf:r.quantity===1?"loaf":"loaves",pack:r.quantity===1?"pack":"packs"} as Record<string,string>)[r.price_unit]+" available":" available"),photo_url:r.photo_path?photos.get(r.photo_path)??null:null,
       share_size:r.share_size,species:r.species,processing_date:r.processing_date,livestock_breed:r.livestock_breed??null,livestock_age:r.livestock_age??null,livestock_sex:r.livestock_sex??null,livestock_purpose:r.livestock_purpose??null,butcher_rate:r.butcher_rate,butcher_fee_scope:r.butcher_fee_scope,butcher_flat_fee:r.butcher_flat_fee,
-      production_traits:(r.production_traits??[]).filter(isTrait),need_by:r.need_by,expires_at:r.expires_at,payment_methods:r.payment_methods.map(m=>paymentMethods[m]).filter(Boolean)
+      food_kind:r.food_kind??null,food_notes:r.food_notes??null,production_traits:(r.production_traits??[]).filter(isTrait),need_by:r.need_by,expires_at:r.expires_at,payment_methods:r.payment_methods.map(m=>paymentMethods[m]).filter(Boolean)
     }));
     const origin=filters.zip?await client.from("bulletin_zip_centroids").select("latitude,longitude").eq("postal_code",filters.zip).maybeSingle():null;
     return {items,state:"ready",hasMore,origin:origin?.data??null};

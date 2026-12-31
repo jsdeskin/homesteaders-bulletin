@@ -181,6 +181,8 @@ try{
     await page.getByText('Production details (optional)',{exact:true}).click();
     await page.getByLabel('Pasture-raised',{exact:true}).check();
     await page.getByLabel('Age',{exact:true}).fill('8 weeks');
+    await page.getByRole('combobox',{name:/^Sex/}).selectOption('barrow');
+    await page.getByRole('combobox',{name:/Purpose/}).selectOption('fair_project');
     await page.getByLabel('Price ($)',{exact:true}).fill('150');
     await page.getByRole('textbox',{name:'City',exact:true}).fill('Entiat');
     await page.getByLabel('ZIP code',{exact:true}).fill('83702');
@@ -192,7 +194,7 @@ try{
     try{await page.getByRole('heading',{name:'Submitted for review'}).waitFor();}catch(e){console.log('SALE DEBUG',await page.locator('main').innerText(),received.map(r=>r.method+' '+r.path),unexpected);throw e;}
     assert.equal(photos.size,1);assert.equal(listings.length,2);
     const sale=listings[1],originalExpiry=sale.expires_at,originalPhoto=sale.photo_path,originalRevision=sale.content_revision;
-    assert.equal(sale.status,'pending');assert.ok(photos.has(originalPhoto));assert.equal(sale.livestock_breed,'Idaho Pasture Pig');assert.deepEqual(sale.production_traits,['pasture_raised']);
+    assert.equal(sale.status,'pending');assert.ok(photos.has(originalPhoto));assert.equal(sale.livestock_breed,'Idaho Pasture Pig');assert.deepEqual(sale.production_traits,['pasture_raised']);assert.equal(sale.livestock_sex,'barrow');assert.equal(sale.livestock_purpose,'fair_project');assert.equal(sale.price_unit,'head');
     // Simulate an authorized reviewer UI; the actual DB permissions have separate tests.
     moderator=true;
     await page.goto(base+'/moderation');
@@ -225,6 +227,26 @@ try{
     await page.getByRole('button',{name:'Submit changes for review'}).click();
     await page.getByRole('heading',{name:'Changes submitted for review'}).waitFor();
     assert.notEqual(sale.photo_path,originalPhoto);assert.equal(sale.status,'pending');assert.equal(sale.expires_at,originalExpiry);assert.equal(photos.size,2);
+    // Exercise real browser form submission against the isolated API mock for each priority food category.
+    for(const food of [{category:'eggs',type:'duck_eggs',label:'Type of eggs',notes:'Egg size / flock notes',detail:'Mixed shell colors',unit:'dozen',title:'Mock farm duck eggs',price:'6'},{category:'baked',type:'bread',label:'Type of baked goods',notes:'Ingredients / allergen notes',detail:'Contains wheat',unit:'loaf',title:'Mock sourdough loaves',price:'12'}]){
+      await page.goto(base+'/post?category='+food.category);
+      await page.getByRole('button',{name:'Submit for review'}).waitFor();
+      await page.getByRole('combobox',{name:new RegExp(food.label)}).selectOption(food.type);
+      await page.getByLabel(new RegExp(food.notes)).fill(food.detail);
+      await page.getByLabel('Title',{exact:true}).fill(food.title);
+      await page.getByLabel('Description',{exact:true}).fill('Private simulated product listing for local QA.');
+      await page.getByRole('combobox',{name:'Per',exact:true}).selectOption(food.unit);
+      await page.getByLabel('Price ($)',{exact:true}).fill(food.price);
+      await page.getByLabel('Quantity available',{exact:true}).fill('4');
+      await page.getByRole('textbox',{name:'City',exact:true}).fill('Entiat');
+      await page.getByLabel('ZIP code',{exact:true}).fill('83702');
+      await page.locator('input[type="file"]').setInputFiles({name:'synthetic-test.png',mimeType:'image/png',buffer:tinyPng});
+      if(food.category==='eggs')await page.getByLabel(/These are eggs from my own flock/).check();
+      await page.getByLabel(/I am responsible for my listing/).check();
+      await page.getByRole('button',{name:'Submit for review'}).click();
+      await page.getByRole('heading',{name:'Submitted for review'}).waitFor();
+      const posted=listings.at(-1);assert.equal(posted.category,food.category);assert.equal(posted.food_kind,food.type);assert.equal(posted.food_notes,food.detail);assert.equal(posted.price_unit,food.unit);assert.equal(posted.quantity,4);assert.ok(photos.has(posted.photo_path));
+    }
     // Private saved and messaging records exist only in the intercepted browser API.
     await page.goto(base+'/saved');
     await page.getByRole('link',{name:savedListing.title}).waitFor();
@@ -263,6 +285,6 @@ try{
     await page.getByRole('heading',{name:'Sign in or create an account'}).waitFor();
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
     await context.close();
-    console.log(`${viewport.width}px: simulated sign-in recovery, phone verification, profile, wanted submission, expiry reminder, renewal, fulfillment, sale photo upload, moderation, revision-safe edits, replacement photo, saved listings, unread/mute, private quick replies and sign-out passed.`);
+    console.log(`${viewport.width}px: simulated sign-in recovery, phone verification, profile, wanted submission, expiry reminder, renewal, fulfillment, livestock, egg and bakery photo submissions, moderation, revision-safe edits, replacement photo, saved listings, unread/mute, private quick replies and sign-out passed.`);
   }
 }finally{await browser?.close();app.kill();}
