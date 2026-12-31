@@ -99,7 +99,7 @@ try{
     await page.getByText('Email: Verified',{exact:true}).waitFor();
     await page.getByText('Phone: Not verified',{exact:true}).waitFor();
     assert.equal(received.filter(r=>r.path==='/auth/v1/verify').length,1);
-    await page.getByLabel('Mobile number',{exact:true}).fill('+15095550123');
+    await page.getByLabel('Mobile number',{exact:true}).fill(viewport.width===390?'(509) 555-0123':'+1 509-555-0123');
     await page.getByRole('button',{name:'Send code',exact:true}).click();
     await page.getByLabel('Verification code',{exact:true}).fill('123456');
     await page.getByRole('button',{name:'Verify phone'}).click();
