@@ -69,9 +69,58 @@ try{
     assert.ok(width.body<=width.screen+2,JSON.stringify(width));
     assert.deepEqual(errors,[]);
     if(process.env.TEST_SCREENSHOT_DIR)await page.screenshot({path:process.env.TEST_SCREENSHOT_DIR+'/map-'+viewport.width+'.png',fullPage:true});
+    // Exercise independent seller and buyer workflows in the same two viewports.
+    await page.goto(base+'/post');
+    await page.getByText('Help me write my listing',{exact:true}).click();
+    const notes=page.getByLabel('Tell us what you are selling or looking for');
+    await notes.fill('I have six 8-week-old Idaho Pasture Pig piglets in Entiat, $150 each. Feeder pigs.');
+    await page.getByRole('button',{name:'Create draft on device'}).click();
+    await page.getByRole('heading',{name:'Review this suggestion'}).waitFor();
+    await page.getByRole('button',{name:'Use draft and review'}).click();
+    assert.equal(await page.getByRole('combobox',{name:/Category/}).inputValue(),'livestock');
+    assert.equal(await page.getByRole('combobox',{name:/Farm animal/}).inputValue(),'pig');
+    assert.equal(await page.getByLabel('Breed',{exact:true}).inputValue(),'Idaho Pasture Pig');
+    assert.equal(await page.getByLabel('Quantity available',{exact:true}).inputValue(),'6');
+    assert.equal(await page.getByLabel('Price ($)',{exact:true}).inputValue(),'150');
+    await notes.fill('Goldendoodle puppies for sale for $300 each.');
+    await page.getByRole('button',{name:'Create draft on device'}).click();
+    assert.equal(await page.getByRole('heading',{name:'Review this suggestion'}).count(),0);
+    assert.ok(await page.getByText(/companion animals|restricted/i).count()>0);
+    // Switching between meat species must not allow invalid share sizes or poultry.
+    await page.getByRole('combobox',{name:/Category/}).selectOption('meat');
+    const shares=page.getByRole('combobox',{name:/Share size/});
+    await shares.selectOption('quarter');
+    await page.getByRole('combobox',{name:/Farm animal/}).selectOption('pig');
+    assert.equal(await shares.inputValue(),'whole');
+    assert.equal(await shares.locator('option[value="quarter"]').count(),0);
+    assert.equal(await page.getByRole('combobox',{name:/Farm animal/}).locator('option[value="chicken"]').count(),0);
+    await page.getByRole('combobox',{name:/Per lb of/}).selectOption('lb_live');
+    assert.ok(await page.getByText('Estimated butcher fees (optional)',{exact:true}).isVisible());
+    // Wanted listings must have a date, but do not require a photo or price.
+    await page.getByRole('button',{name:'Wanted / ISO',exact:true}).click();
+    assert.equal(await page.locator('input[type="date"]').getAttribute('required'),'');
+    assert.ok(await page.locator('input[type="date"]').getAttribute('min'));
+    assert.ok(await page.locator('input[type="date"]').getAttribute('max'));
+    assert.equal(await page.getByLabel('Price ($)',{exact:true}).count(),0);
+    assert.equal(await page.locator('input[type="file"]').getAttribute('required'),null);
+    // No actual upload, auth, listing creation or publication takes place.
+    let size=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
+    assert.ok(size.body<=size.screen+2,JSON.stringify(size));
+    await page.goto(base+'/meat-shares/calculator');
+    await page.getByRole('button',{name:'Try an example'}).click();
+    await page.getByText('$571.00',{exact:true}).waitFor();
+    assert.ok(await page.getByText('$450.00',{exact:true}).isVisible());
+    assert.ok(await page.getByText('$81.00',{exact:true}).isVisible());
+    assert.ok(await page.getByText('90 lb',{exact:true}).isVisible());
+    await page.getByLabel('Processing fee ($/lb hanging)',{exact:true}).fill('');
+    assert.ok(await page.getByText('Known costs only',{exact:true}).isVisible());
+    assert.ok(await page.getByText('Awaiting fees',{exact:true}).isVisible());
+    size=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
+    assert.ok(size.body<=size.screen+2,JSON.stringify(size));
+    assert.deepEqual(errors,[]);
     await page.close();
   }
   assert.ok(received.some(f=>f.p_zip==='98822'&&f.p_radius===5&&f.p_sort==='nearest'));
-  console.log('Mobile and desktop browsing, ZIP search, persistent map view, clusters and page width passed.');
+  console.log('Mobile and desktop browsing, ZIP search, map clusters, seller drafting, livestock/share controls, wanted date and calculator passed.');
   }
 }finally{await browser?.close();app.kill();feed.close();}
