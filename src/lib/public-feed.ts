@@ -18,11 +18,11 @@ function readClient(){
   return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
 }
 const usd=(value:number)=>value.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2,minimumFractionDigits:2});
-export async function getPublicFeed(id?:string,filters:BrowseFilters=defaultFilters,category?:string):Promise<PublicFeed>{
+export async function getPublicFeed(id?:string,filters:BrowseFilters=defaultFilters,category?:string,sellerId?:string):Promise<PublicFeed>{
   if(!validSearchZip(filters.zip))return {items:[],state:"invalid_location"};
   const client=readClient();if(!client)return {items:[],state:"setup"};
   try{
-    const {data,error}=id?await client.from("bulletin_public_feed").select("*").eq("id",id).limit(1):await client.rpc("bulletin_search_feed",{
+    const {data,error}=id?await client.from("bulletin_public_feed").select("*").eq("id",id).limit(1):sellerId?await client.from("bulletin_public_feed").select("*").eq("seller_id",sellerId).order("created_at",{ascending:false}).order("id",{ascending:true}).range((filters.page-1)*pageSize,filters.page*pageSize):await client.rpc("bulletin_search_feed",{
       p_zip:filters.zip||null,p_radius:filters.radius,p_category:category||null,p_kind:filters.kind||null,
       p_query:filters.query||null,p_city:filters.city||null,p_species:filters.species||null,
       p_sort:filters.sort,p_offset:(filters.page-1)*pageSize

@@ -4,10 +4,11 @@ import {useRouter} from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import {ListingAreaMap} from "./ListingAreaMap";
-import {categories,categoryLabel,type Listing} from "@/lib/data";
+import {ListingCard} from "./ListingCard";
+import {categories,categoryLabel} from "@/lib/data";
 import {speciesLabels} from "@/lib/listing-draft";
 import type {PublicFeed} from "@/lib/public-feed";
-import {browseUrl,defaultFilters,distanceLabel,radii,validSearchZip,type BrowseFilters,type BrowseView,type Radius} from "@/lib/browse-filters";
+import {browseUrl,defaultFilters,radii,validSearchZip,type BrowseFilters,type BrowseView,type Radius} from "@/lib/browse-filters";
 
 function SearchIcon(){return <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>;}
 export function BrowseBoard({feed,category,filters}:{feed:PublicFeed;category?:string;filters:BrowseFilters}){
@@ -59,13 +60,4 @@ export function BrowseBoard({feed,category,filters}:{feed:PublicFeed;category?:s
       {!category&&<div className="mt-5 flex flex-wrap justify-between items-center gap-3 rounded-xl border border-line bg-paper p-4"><div><h3 className="font-extrabold text-green-d">Buying an animal share?</h3><p className="text-sm text-muted">Get familiar with weights and estimated costs before contacting a seller.</p></div><Link href="/meat-shares/calculator" className="outline-btn">Meat share calculator →</Link></div>}
     </section>
   </>;
-}
-function ListingCard({item,list}:{item:Listing;list:boolean}){
-  return <Link href={"/listing/"+item.id} className={"overflow-hidden rounded-xl border border-line bg-paper hover:shadow-card "+(list?"flex":"block")}>
-    <div className={list?"w-[116px] sm:w-[155px] shrink-0":"w-full"}>
-    {/* Seller-uploaded photo, not a category image. */}
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    {item.photo_url?<img src={item.photo_url} alt={item.title} loading="lazy" className="aspect-[4/3] h-full w-full object-cover"/>:<div className="aspect-[4/3] h-full grid place-items-center bg-panel text-green-d font-bold text-center text-xs p-1">Wanted / ISO</div>}</div>
-    <div className="p-3 min-w-0"><p className="text-xs text-muted">{categoryLabel[item.category]}</p><h3 className="font-bold leading-snug break-words">{item.title}</h3><p className="font-extrabold text-green-d mt-2">{item.price}</p>{item.category==="meat"&&item.kind==="sale"&&<p className="text-xs text-muted">Butcher fees excluded</p>}<p className="text-xs text-muted mt-1">{item.grower} · {item.city}</p>{distanceLabel(item.distance_miles)&&<p className="text-xs font-bold text-green-d mt-1">{distanceLabel(item.distance_miles)}</p>}<p className="text-xs text-muted">{item.qty}</p>{item.category==="livestock"&&(item.livestock_breed||item.livestock_age)&&<p className="text-xs text-muted mt-1 break-words">{[item.livestock_breed,item.livestock_age].filter(Boolean).join(" · ")}</p>}{item.need_by&&<p className="text-xs font-bold mt-1">Need by {item.need_by}</p>}</div>
-  </Link>;
 }

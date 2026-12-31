@@ -8,10 +8,19 @@ const rows=[
   {id:'11111111-0000-4000-8000-000000000001',title:'Wanted garden carrots',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
   {id:'11111111-0000-4000-8000-000000000002',title:'Wanted seed potatoes',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
   {id:'11111111-0000-4000-8000-000000000003',title:'Wanted farm eggs',city:'Wenatchee',postal_code:'98801',approximate_lat:47.4315,approximate_lng:-120.345,category:'eggs'}
-].map(r=>({...r,seller_id:'a0000000-0000-4000-8000-000000000000',description:'Local browser test only',kind:'wanted',state:'WA',quantity:1,price_usd:null,price_unit:null,species:null,share_size:null,processing_date:null,butcher_rate:null,butcher_flat_fee:null,butcher_fee_scope:null,need_by:'2027-01-05',photo_path:null,created_at:'2026-12-30T12:00:00Z',expires_at:'2027-01-06T08:00:00Z',grower:'Local test',payment_methods:[],distance_miles:null}));
+].map(r=>({...r,seller_id:r.category==='eggs'?'b0000000-0000-4000-8000-000000000000':'a0000000-0000-4000-8000-000000000000',description:'Local browser test only',kind:'wanted',state:'WA',quantity:1,price_usd:null,price_unit:null,species:null,share_size:null,processing_date:null,butcher_rate:null,butcher_flat_fee:null,butcher_fee_scope:null,need_by:'2027-01-05',photo_path:null,created_at:'2026-12-30T12:00:00Z',expires_at:'2027-01-06T08:00:00Z',grower:'Local test',payment_methods:[],distance_miles:null}));
 const received=[];
 const feed=createServer(async(req,res)=>{
-  if(req.url!=='/rest/v1/rpc/bulletin_search_feed'){res.writeHead(404);res.end('{}');return;}
+  const url=new URL(req.url,'http://127.0.0.1');
+  if(url.pathname==='/rest/v1/bulletin_profiles'){
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({id:'a0000000-0000-4000-8000-000000000000',display_name:'Local test seller',city:'Entiat',state:'WA',payment_methods:['cash','check']}));return;
+  }
+  if(url.pathname==='/rest/v1/bulletin_public_feed'){
+    const seller=url.searchParams.get('seller_id')?.replace(/^eq\./,'');
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(rows.filter(r=>!seller||r.seller_id===seller)));return;
+  }
+  if(url.pathname!=='/rest/v1/rpc/bulletin_search_feed'){res.writeHead(404);res.end('{}');return;}
   let raw='';for await(const chunk of req)raw+=chunk;
   const f=JSON.parse(raw);received.push(f);
   const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_zip||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
@@ -29,7 +38,9 @@ try{
   const nearby=await (await fetch(base+'/?view=map&zip=98822&radius=5')).text();
   assert.ok(nearby.includes('2 listings near ZIP 98822')&&!nearby.includes('Wanted farm eggs'),'Radius-filtered map');
   assert.ok(received.some(f=>f.p_zip==='98822'&&f.p_radius===5&&f.p_sort==='nearest'));
-  console.log('Server-rendered map and ZIP filter checks passed.');
+  const seller=await (await fetch(base+'/seller/a0000000-0000-4000-8000-000000000000')).text();
+  assert.ok(seller.includes('Local test seller')&&seller.includes('Wanted garden carrots')&&seller.includes('Preferred payment methods')&&!seller.includes('Wanted farm eggs'),'Seller inventory and payment preferences');
+  console.log('Server-rendered map, ZIP filter and seller inventory checks passed.');
   if(!ssrOnly){
   const playwright=await import(process.env.PLAYWRIGHT_MODULE||'playwright');const chromium=playwright.chromium??playwright.default?.chromium;
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
