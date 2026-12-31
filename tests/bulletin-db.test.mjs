@@ -1,5 +1,5 @@
 // Run with PGLITE_MODULE pointing to an installed @electric-sql/pglite package.
-import { readFile } from 'node:fs/promises';
+import { readFile,readdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db=new PGlite();
@@ -23,7 +23,7 @@ grant select,insert,delete on storage.objects to authenticated;
 grant select on storage.objects to anon;
 insert into auth.users values ('${seller}','seller@example.test','+10000000000',now(),now()),('${other}','other@example.test',null,now(),null);
 `);
-for(const file of ['20261230214221_bulletin_foundation.sql','20261230214225_coordination.sql','20261230214228_ai_draft_quota.sql','20261230214437_bulletin_security_hardening.sql','20261230220214_bulletin_moderation_dashboard.sql','20261230221146_bulletin_wanted_renewal.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+for(const file of (await readdir(new URL('../supabase/migrations/',import.meta.url))).filter(f=>/^\d{14}_.*\.sql$/.test(f)).sort())await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
 async function as(role,uid=''){await db.exec(`reset role; select set_config('request.jwt.claim.sub','${uid}',false); set role ${role};`)}
 async function count(sql){return Number((await db.query(sql)).rows[0].count)}
 async function denied(sql){await assert.rejects(()=>db.exec(sql))}
@@ -43,6 +43,7 @@ await denied("update public.bulletin_listings set status='active'");
 await denied(`select public.bulletin_review_listing('${id}',true)`);
 assert.equal(await count('select count(*) from public.bulletin_listings'),1);
 assert.equal(await count('select count(*) from public.bulletin_public_feed'),0);
+assert.equal(await count('select count(*) from public.bulletin_search_feed()'),0);
 await as('authenticated',other);
 await db.exec(`insert into public.bulletin_profiles(id,display_name,city,is_public) values ('${other}','Other Farm','Entiat',false)`);
 await denied(insert(other,'Wanted carrots','Looking for fresh carrots'));
@@ -63,6 +64,19 @@ await db.exec(`select public.bulletin_moderate_listing('${id}','approve','QA rev
 assert.equal((await db.query('select public.bulletin_moderation_history() as history')).rows[0].history[0].action,'approve');
 await as('anon');
 assert.equal(await count('select count(*) from public.bulletin_public_feed'),1);
+assert.equal(await count('select count(*) from public.bulletin_zip_centroids'),605);
+assert.equal(await count("select count(*) from public.bulletin_search_feed('98822',5)"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed('98801',5)"),0);
+assert.equal(await count("select count(*) from public.bulletin_search_feed('98801',40)"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed('00000',40)"),0);
+assert.equal(await count("select count(*) from public.bulletin_search_feed('98822',40,'produce')"),0);
+assert.equal(await count("select count(*) from public.bulletin_search_feed(p_query=>'FRESH EGGS')"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed(p_query=>'unmatched')"),0);
+assert.equal(await count("select count(*) from public.bulletin_search_feed(p_kind=>'wanted')"),0);
+assert.equal(await count("select count(*) from public.bulletin_search_feed(p_offset=>24)"),0);
+const nearby=(await db.query("select public.bulletin_search_feed('98822',25) as item")).rows[0].item;
+assert.equal(nearby.postal_code,"98822");assert.equal(nearby.distance_miles,0);assert.equal(nearby.approximate_lat,47.9791);
+await denied("insert into public.bulletin_zip_centroids values ('98800',47,-120)");
 assert.equal(await count('select count(*) from storage.objects'),1);
 await db.exec(`reset role; update auth.users set phone='+10000000001',phone_confirmed_at=now() where id='${other}';`);
 await as('authenticated',other);
@@ -115,6 +129,7 @@ await denied(`select public.bulletin_manage_listing('${id}','quantity',10)`);
 await db.exec(`select public.bulletin_manage_listing('${id}','sold')`);
 await as('anon');
 assert.equal(await count('select count(*) from public.bulletin_public_feed'),0);
+assert.equal(await count('select count(*) from public.bulletin_search_feed()'),0);
 assert.equal(await count('select count(*) from storage.objects'),0);
 await db.close();
-console.log('Database role, private storage, verification, moderation, wanted expiry, duplicate, listing management, private coordination and AI quota checks passed.');
+console.log('Database role, private storage, verification, moderation, wanted expiry, ZIP-radius search, duplicate, listing management, private coordination and AI quota checks passed.');

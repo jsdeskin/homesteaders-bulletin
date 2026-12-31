@@ -32,6 +32,10 @@ export type Listing = {
   qty: string;
   grower: string;
   city: string;
+  postal_code?: string;
+  approximate_lat?: number|null;
+  approximate_lng?: number|null;
+  distance_miles?: number|null;
   category: string;
   photo_url: string | null;
   seller_id: string;
