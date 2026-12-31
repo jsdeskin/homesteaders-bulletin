@@ -1,0 +1,206 @@
+// Local-only simulated account lifecycle. No email, SMS, hosted login or hosted listing writes.
+// Build with NEXT_PUBLIC_BULLETIN_ACCOUNTS_ENABLED=true NEXT_PUBLIC_SUPABASE_URL=https://bulletin-test.invalid
+// NEXT_PUBLIC_SUPABASE_ANON_KEY=local-mock-key, NEXT_PUBLIC_BULLETIN_EMAIL_CODE_ENABLED=false,
+// BULLETIN_PUBLIC_FEED_ENABLED=false. Use PLAYWRIGHT_MODULE and CHROMIUM_PATH if needed.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+const base='http://127.0.0.1:37882',backend='https://bulletin-test.invalid';
+const id='11111111-1111-4111-8111-111111111111';
+const tokenHash='local_mock_token_only_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const jwt=(uid)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',aud:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'LOCAL_TEST_SIGNATURE'].join('.');
+const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','37882'],{env:{...process.env,BULLETIN_PUBLIC_FEED_ENABLED:'false',NEXT_PUBLIC_BULLETIN_ACCOUNTS_ENABLED:'true',NEXT_PUBLIC_SUPABASE_URL:backend,NEXT_PUBLIC_SUPABASE_ANON_KEY:'local-mock-key'},stdio:['ignore','pipe','pipe']});
+let output='';app.stdout.on('data',d=>output+=d);app.stderr.on('data',d=>output+=d);
+let browser;
+try{
+  for(let i=0;i<25;i++){try{if((await fetch(base,{signal:AbortSignal.timeout(2000)})).ok)break;}catch{}await new Promise(r=>setTimeout(r,300));if(i===24)throw Error(output);}
+  const pw=await import(process.env.PLAYWRIGHT_MODULE||'playwright');const chromium=pw.chromium??pw.default?.chromium;
+  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
+  for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+    const context=await browser.newContext({viewport});
+    const user={id,aud:'authenticated',role:'authenticated',email:'local-test@example.invalid',phone:'',email_confirmed_at:'2026-12-30T00:00:00Z',created_at:'2026-12-30T00:00:00Z',app_metadata:{provider:'email',providers:['email']},user_metadata:{}};
+    const session=()=>({access_token:jwt(id),refresh_token:'LOCAL_MOCK_REFRESH_ONLY',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user});
+    let profile=null,moderator=false;const listings=[],received=[],unexpected=[],photos=new Map(),history=[];
+    const tinyPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGNImJgERwzEcQAnEhUxr9Z0UwAAAABJRU5ErkJggg==','base64');
+    await context.route('**/*',async route=>{
+      const req=route.request(),url=new URL(req.url()),method=req.method();
+      if(url.origin===base)return route.continue();
+      if(url.origin!==backend){unexpected.push(url.origin);return route.abort();}
+      const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS','Content-Type':'application/json'};
+      const reply=(value,status=200)=>route.fulfill({status,headers,body:JSON.stringify(value)});
+      if(method==='OPTIONS')return route.fulfill({status:204,headers});
+      let body=null;try{body=req.postDataJSON();}catch{}
+      const path=url.pathname;received.push({path,method,body});
+      if(path==='/auth/v1/otp')return reply({});
+      if(path==='/auth/v1/verify'){
+        if(body?.type==='email'&&body.token_hash===tokenHash)return reply(session());
+        if(body?.type==='phone_change'&&body.token==='123456'&&body.phone==='+15095550123'){user.phone=body.phone.slice(1);user.phone_confirmed_at=new Date().toISOString();return reply(session());}
+        return reply({message:'Invalid mock verification'},400);
+      }
+      if(path==='/auth/v1/user'&&method==='GET')return reply(user);
+      if(path==='/auth/v1/user'&&method==='PUT'){assert.equal(body.phone,'+15095550123');return reply(user);}
+      if(path==='/auth/v1/logout')return route.fulfill({status:204,headers});
+      if(path==='/rest/v1/bulletin_profiles'){
+        if(method==='GET')return reply(profile?[profile]:[]);
+        if(method==='POST'){profile=body;return reply({},201);}
+        if(method==='PATCH'){profile={...profile,...body};return reply({});}
+      }
+      if(path==='/rest/v1/rpc/bulletin_my_account_actions')return reply([]);
+      if(path==='/rest/v1/rpc/bulletin_is_moderator')return reply(moderator);
+      if(path.startsWith('/storage/v1/object/bulletin-photos/')&&method==='POST'){
+        const key=path.slice('/storage/v1/object/bulletin-photos/'.length),bytes=req.postDataBuffer();
+        const riff=bytes.indexOf('RIFF');assert.ok(riff>=0);assert.equal(bytes.subarray(riff+8,riff+12).toString(),'WEBP');
+        const image=bytes.subarray(riff,riff+8+bytes.readUInt32LE(riff+4));
+        assert.ok(key.startsWith(id+'/')&&key.endsWith('.webp'));photos.set(key,image);return reply({Key:'bulletin-photos/'+key});
+      }
+      if(path==='/storage/v1/object/sign/bulletin-photos'&&method==='POST')return reply(body.paths.map(key=>({path:key,signedURL:'/object/sign/bulletin-photos/'+key+'?token=local-only'})));
+      if(path.startsWith('/storage/v1/object/sign/bulletin-photos/')&&method==='GET'){
+        const key=path.slice('/storage/v1/object/sign/bulletin-photos/'.length);assert.ok(photos.has(key));
+        return route.fulfill({status:200,headers:{...headers,'Content-Type':'image/webp'},body:photos.get(key)});
+      }
+      if(path==='/rest/v1/rpc/bulletin_moderation_queue')return reply(listings.filter(l=>l.status==='pending').map(l=>({...l,display_name:profile?.display_name,reports:[]})));
+      if(path==='/rest/v1/rpc/bulletin_moderation_history')return reply(history);
+      if(path==='/rest/v1/rpc/bulletin_moderate_listing_versioned'){
+        const row=listings.find(l=>l.id===body.p_id);assert.ok(moderator&&row&&row.content_revision===body.p_revision);
+        const before=row.status;assert.equal(body.p_action,'approve');row.status='active';row.content_revision=randomUUID();
+        history.push({id:randomUUID(),title:row.title,action:body.p_action,reason:body.p_reason,before_status:before,after_status:row.status,created_at:new Date().toISOString()});return reply(null);
+      }
+      if(path==='/rest/v1/rpc/bulletin_edit_listing'){
+        const row=listings.find(l=>l.id===body.p_id);assert.ok(row&&row.content_revision===body.p_revision);assert.ok(!Object.hasOwn(body.p_changes,'id')&&!Object.hasOwn(body.p_changes,'category')&&!Object.hasOwn(body.p_changes,'need_by')&&!Object.hasOwn(body.p_changes,'seller_id'));
+        Object.assign(row,body.p_changes,{status:'pending',content_revision:randomUUID()});return reply(null);
+      }
+      if(path==='/rest/v1/bulletin_listings'){
+        if(method==='GET'){const filter=url.searchParams.get('id')?.replace(/^eq\./,'');return reply(listings.filter(l=>!filter||l.id===filter));}
+        if(method==='POST'){listings.push({...body,status:'pending',quantity:body.quantity,content_revision:randomUUID(),created_at:new Date().toISOString(),expires_at:new Date(Date.now()+3*86400000).toISOString(),last_refreshed_at:new Date().toISOString()});return reply({},201);}
+      }
+      if(path==='/rest/v1/rpc/bulletin_change_need_by'){
+        const listing=listings.find(l=>l.id===body.p_id);assert.ok(listing);listing.need_by=body.p_need_by;return reply(null);
+      }
+      if(path==='/rest/v1/rpc/bulletin_manage_listing'){
+        const listing=listings.find(l=>l.id===body.p_id);assert.ok(listing);if(body.p_action==='sold')listing.status='sold';return reply(null);
+      }
+      unexpected.push(method+' '+path);return reply({message:'Unexpected mock request'},404);
+    });
+    const page=await context.newPage();page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(base+'/account');
+    await page.getByRole('heading',{name:'Sign in or create an account'}).waitFor();
+    await page.getByLabel('Email address',{exact:true}).fill(user.email);
+    await page.getByRole('button',{name:'Send sign-in email'}).click();
+    await page.getByRole('heading',{name:'Check your email'}).waitFor();
+    assert.ok(await page.getByRole('button',{name:/Resend in/}).isDisabled());
+    await page.getByText('Sign-in link keeps returning here?',{exact:true}).click();
+    await page.getByLabel('Paste your copied sign-in link').fill('https://elsewhere.invalid/auth/v1/verify?token='+tokenHash+'&type=magiclink');
+    await page.getByRole('button',{name:'Finish sign-in here'}).click();
+    await page.getByText('Use the original, unused Bulletin sign-in link',{exact:false}).waitFor();
+    assert.equal(received.filter(r=>r.path==='/auth/v1/verify').length,0);
+    const good=new URL(backend+'/auth/v1/verify');good.searchParams.set('token',tokenHash);good.searchParams.set('type','magiclink');good.searchParams.set('redirect_to',base+'/account');
+    await page.getByLabel('Paste your copied sign-in link').fill(good.href);
+    await page.getByRole('button',{name:'Finish sign-in here'}).click();
+    await page.getByText('Email: Verified',{exact:true}).waitFor();
+    await page.getByText('Phone: Not verified',{exact:true}).waitFor();
+    assert.equal(received.filter(r=>r.path==='/auth/v1/verify').length,1);
+    await page.getByLabel('Mobile number',{exact:true}).fill('+15095550123');
+    await page.getByRole('button',{name:'Send code',exact:true}).click();
+    await page.getByLabel('Verification code',{exact:true}).fill('123456');
+    await page.getByRole('button',{name:'Verify phone'}).click();
+    await page.getByText('Phone: Verified',{exact:true}).waitFor();
+    await page.getByLabel('Display name',{exact:true}).fill('Private mock seller');
+    await page.getByRole('textbox',{name:'Washington city',exact:true}).fill('Entiat');
+    await page.getByLabel('Cash',{exact:true}).check();
+    await page.getByLabel(/Publish my seller profile/).check();
+    await page.getByRole('button',{name:'Save profile'}).click();
+    await page.getByRole('link',{name:/Create a listing/}).waitFor();
+    assert.equal(profile.display_name,'Private mock seller');
+    assert.deepEqual(profile.payment_methods,['cash']);
+    await page.getByRole('link',{name:/Create a listing/}).click();
+    await page.getByRole('button',{name:'Submit for review'}).waitFor();
+    await page.getByRole('button',{name:'Wanted / ISO',exact:true}).click();
+    await page.getByLabel('Title',{exact:true}).fill('Wanted seed potatoes');
+    await page.getByLabel('Description',{exact:true}).fill('Private simulated browser test only.');
+    const dateInput=page.locator('input[type="date"]');
+    const day=await dateInput.getAttribute('min');
+    const addDays=n=>{const d=new Date(day+'T12:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+    await dateInput.fill(addDays(3));
+    await page.getByRole('textbox',{name:'Washington city',exact:true}).fill('Entiat');
+    await page.getByLabel('ZIP code',{exact:true}).fill('98822');
+    await page.getByLabel(/I am responsible for my listing/).check();
+    await page.getByRole('button',{name:'Submit for review'}).click();
+    await page.getByRole('heading',{name:'Submitted for review'}).waitFor();
+    assert.equal(listings.length,1);assert.equal(listings[0].kind,'wanted');assert.equal(listings[0].photo_path,null);assert.equal(listings[0].price_usd,null);
+    await page.getByRole('link',{name:'My listings',exact:true}).click();
+    await page.getByRole('heading',{name:'Wanted seed potatoes'}).waitFor();
+    await page.getByRole('heading',{name:'Listing reminders'}).waitFor();
+    await page.getByRole('button',{name:'Change need-by date'}).click();
+    await page.locator('input[type="date"]').fill(addDays(7));
+    await page.getByRole('button',{name:'Save date'}).click();
+    await page.getByText('Need-by date updated.',{exact:true}).waitFor();
+    assert.equal(listings[0].need_by,addDays(7));
+    await page.getByRole('button',{name:'Mark fulfilled'}).click();
+    await page.getByText('Fulfilled',{exact:true}).waitFor();
+    assert.equal(listings[0].status,'sold');
+    // Ordinary account cannot reach the moderation queue.
+    await page.goto(base+'/moderation');
+    await page.getByText('This account is not authorized to moderate listings.',{exact:true}).waitFor();
+    assert.equal(received.filter(r=>r.path==='/rest/v1/rpc/bulletin_moderation_queue').length,0);
+    await page.goto(base+'/post');
+    await page.getByRole('button',{name:'Submit for review'}).waitFor();
+    await page.getByRole('combobox',{name:/Category/}).selectOption('livestock');
+    await page.getByRole('combobox',{name:/Farm animal/}).selectOption('pig');
+    await page.getByLabel('Title',{exact:true}).fill('Mock feeder piglets');
+    await page.getByLabel('Description',{exact:true}).fill('This private, simulated sale is never published.');
+    await page.getByLabel('Breed',{exact:true}).fill('Idaho Pasture Pig');
+    await page.getByLabel('Age',{exact:true}).fill('8 weeks');
+    await page.getByLabel('Price ($)',{exact:true}).fill('150');
+    await page.getByRole('textbox',{name:'Washington city',exact:true}).fill('Entiat');
+    await page.getByLabel('ZIP code',{exact:true}).fill('98822');
+    await page.locator('input[type="file"]').setInputFiles({name:'synthetic-test.png',mimeType:'image/png',buffer:tinyPng});
+    await page.getByRole('img',{name:'Preview of your selected listing photo'}).waitFor();
+    assert.equal(photos.size,0,'Selection is local until submission');
+    await page.getByLabel(/I am responsible for my listing/).check();
+    await page.getByRole('button',{name:'Submit for review'}).click();
+    try{await page.getByRole('heading',{name:'Submitted for review'}).waitFor();}catch(e){console.log('SALE DEBUG',await page.locator('main').innerText(),received.map(r=>r.method+' '+r.path),unexpected);throw e;}
+    assert.equal(photos.size,1);assert.equal(listings.length,2);
+    const sale=listings[1],originalExpiry=sale.expires_at,originalPhoto=sale.photo_path,originalRevision=sale.content_revision;
+    assert.equal(sale.status,'pending');assert.ok(photos.has(originalPhoto));assert.equal(sale.livestock_breed,'Idaho Pasture Pig');
+    // Simulate an authorized reviewer UI; the actual DB permissions have separate tests.
+    moderator=true;
+    await page.goto(base+'/moderation');
+    await page.getByRole('heading',{name:'Mock feeder piglets'}).waitFor();
+    await page.getByRole('img',{name:'Seller-submitted listing photo for review'}).waitFor();
+    assert.ok(await page.getByRole('button',{name:'Approve listing'}).isDisabled());
+    await page.getByLabel(/I reviewed the listing, photo/).check();
+    await page.getByRole('button',{name:'Approve listing'}).click();
+    await page.getByText('No listings awaiting review.',{exact:true}).waitFor();
+    assert.equal(sale.status,'active');assert.notEqual(sale.content_revision,originalRevision);
+    const reviewedRevision=sale.content_revision;
+    await page.getByRole('button',{name:'History',exact:true}).click();
+    await page.getByRole('heading',{name:'Mock feeder piglets'}).waitFor();
+    moderator=false;
+    await page.goto(base+'/edit/'+sale.id);
+    await page.getByRole('button',{name:'Submit changes for review'}).waitFor();
+    assert.equal(await page.getByLabel('Title',{exact:true}).inputValue(),'Mock feeder piglets');
+    assert.ok(await page.getByRole('combobox',{name:/Category/}).isDisabled());
+    await page.getByLabel('Title',{exact:true}).fill('Mock piglets updated');
+    await page.getByLabel('Price ($)',{exact:true}).fill('155');
+    await page.getByLabel(/I am responsible for my listing/).check();
+    await page.getByRole('button',{name:'Submit changes for review'}).click();
+    await page.getByRole('heading',{name:'Changes submitted for review'}).waitFor();
+    assert.equal(sale.title,'Mock piglets updated');assert.equal(sale.price_usd,155);assert.equal(sale.status,'pending');assert.equal(sale.expires_at,originalExpiry);assert.equal(sale.photo_path,originalPhoto);assert.notEqual(sale.content_revision,reviewedRevision);assert.equal(photos.size,1);
+    await page.goto(base+'/edit/'+sale.id);
+    await page.getByRole('button',{name:'Submit changes for review'}).waitFor();
+    await page.locator('input[type="file"]').setInputFiles({name:'replacement-test.png',mimeType:'image/png',buffer:tinyPng});
+    await page.getByRole('img',{name:'Preview of your selected listing photo'}).waitFor();
+    await page.getByLabel(/I am responsible for my listing/).check();
+    await page.getByRole('button',{name:'Submit changes for review'}).click();
+    await page.getByRole('heading',{name:'Changes submitted for review'}).waitFor();
+    assert.notEqual(sale.photo_path,originalPhoto);assert.equal(sale.status,'pending');assert.equal(sale.expires_at,originalExpiry);assert.equal(photos.size,2);
+    const width=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
+    assert.ok(width.body<=width.screen+2,JSON.stringify(width));
+    await page.goto(base+'/account');
+    await page.getByRole('button',{name:'Sign out'}).click();
+    await page.getByRole('heading',{name:'Sign in or create an account'}).waitFor();
+    assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+    await context.close();
+    console.log(`${viewport.width}px: simulated sign-in recovery, phone verification, profile, wanted submission, expiry reminder, renewal, fulfillment, sale photo upload, moderation, revision-safe edits, replacement photo and sign-out passed.`);
+  }
+}finally{await browser?.close();app.kill();}
