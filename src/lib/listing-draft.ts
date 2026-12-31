@@ -1,4 +1,5 @@
 import {categories} from "./data";
+import {waZipCodes} from "./wa-zips";
 
 export const paymentMethods = {cash:"Cash", check:"Check", venmo:"Venmo", zelle:"Zelle", paypal:"PayPal", arrange:"Arrange directly"} as const;
 export const speciesLabels = {cattle:"Cattle",pig:"Pigs",sheep:"Sheep",goat:"Goats",chicken:"Chickens",duck:"Ducks",goose:"Geese",turkey:"Turkeys"} as const;
@@ -24,7 +25,7 @@ export function validDraft(d:Draft,photo:boolean,today=pacificDay()):string|null
   if(!categories.some(c=>c.key===d.category)) return "Choose a category.";
   if(d.title.trim().length<5 || d.title.trim().length>100) return "Enter a title between 5 and 100 characters.";
   if(d.description.trim().length<10 || d.description.trim().length>1600) return "Enter a description between 10 and 1,600 characters.";
-  if(d.city.trim().length<2 || d.city.trim().length>60 || !/^(98[0-9]|99[0-4])[0-9]{2}$/.test(d.postal_code)) return "Enter a Washington city and five-digit ZIP code.";
+  if(d.city.trim().length<2 || d.city.trim().length>60 || !waZipCodes.has(d.postal_code)) return "Enter a Washington city and pickup-area ZIP code (not a PO box).";
   if(!Number.isInteger(Number(d.quantity)) || Number(d.quantity)<1 || Number(d.quantity)>1000) return "Enter an available quantity between 1 and 1,000.";
   if(d.kind==="sale" && (!d.price_usd || !Number.isFinite(Number(d.price_usd)) || Number(d.price_usd)<=0 || Number(d.price_usd)>99999999.99)) return "Enter a positive price.";
   if(wanted && (!d.need_by || d.need_by<today || d.need_by>plusDays(today,14))) return "Choose a need-by date within the next 14 days.";
@@ -36,6 +37,8 @@ export function validDraft(d:Draft,photo:boolean,today=pacificDay()):string|null
   if(!wanted && d.category==="dairy" && !d.pasteurized_dairy) return "Confirm these are permitted pasteurized dairy products.";
   if(/raw[\s-]+milk|unpasteuri[sz]ed|venison|wild[\s-]+game|\b(deer|elk|puppy|puppies|kitten|kittens|dog|dogs|cat|cats)\b|https?:\/\/|www\./i.test(d.title+" "+d.description)) return "Remove restricted products or promotional links.";
   if(meat && /\b(steaks?|roasts?|ribs?|chops?|ground\s+beef|ground\s+pork|brisket|bacon|filet)\b/i.test(d.title+" "+d.description)) return "List animal shares, not individual meat cuts.";
+  if(/raw[\s_-]*(?:goat[\s_-]*|cow[\s_-]*)?milk|\b(goldendoodles?|labradoodles?|frenchies|chihuahuas?|pomeranians?|yorkies|shih[\s-]+tzu|steaks?|ribeye|sirloin|ground[\s]+(?:beef|pork)|pork[\s]+chops?|beef[\s]+brisket)\b/i.test(d.title+" "+d.description)) return "Restricted products cannot be listed under any category.";
+  if(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\b\d{3}[ .()-]*\d{3}[ .-]*\d{4}\b/i.test(d.title+" "+d.description+" "+d.city))return "Keep phone numbers and email addresses out of public listings. Coordinate privately.";
   if(!d.lawful_attestation) return "Please confirm the listing rules.";
   return null;
 }

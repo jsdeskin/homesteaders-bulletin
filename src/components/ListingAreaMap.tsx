@@ -35,13 +35,13 @@ export function ListingAreaMap({items,filters,feedState}:{items:Listing[];filter
   }
   const shown=selected.length?items.filter(i=>selected.includes(i.id)):items;
   const originPoint=origin?point(origin[0],origin[1]):null;
-  return <section className="rounded-2xl border border-line bg-paper overflow-hidden" aria-label="Approximate listing map">
+  return <section className="rounded-2xl border border-line bg-paper overflow-hidden max-w-[920px] mx-auto" aria-label="Approximate listing map">
     <div className="flex flex-wrap items-start justify-between gap-2 p-3 sm:p-4"><div><h3 className="font-extrabold text-green-d">{local?"Search area":"Washington"}</h3><p className="text-xs text-muted">ZIP-area locations only · {items.length} listing{items.length===1?"":"s"} on this page</p></div>{origin&&<button type="button" className="outline-btn" onClick={()=>{setStatewide(v=>!v);setSelected([]);}}>{statewide?"Zoom to search":"Show Washington"}</button>}</div>
     <div className="relative overflow-hidden border-y border-line bg-[#dce8e7]" style={{aspectRatio:WIDTH+"/"+HEIGHT}}>
       <svg aria-hidden="true" viewBox={"0 0 "+WIDTH+" "+HEIGHT} className="absolute inset-0 h-full w-full">
         <path d={path} fill="#edf0dc" stroke="#a0ad93" strokeWidth="2.6" vectorEffect="non-scaling-stroke" fillRule="evenodd"/>
         {originPoint&&<ellipse cx={originPoint.x} cy={originPoint.y} rx={lngRadius/(bounds.east-bounds.west)*WIDTH} ry={latRadius/(bounds.north-bounds.south)*HEIGHT} fill="#d4af6660" stroke="#ad7b2d" strokeDasharray="6 5" strokeWidth="2" vectorEffect="non-scaling-stroke"/>}
-        {towns.map(([name,lat,lng])=>{const p=point(lat,lng);return inside(p)?<g key={name}><circle cx={p.x} cy={p.y} r="3" fill="#7e8e7a"/><text x={p.x+7} y={p.y-5} fontSize="19" fontWeight="600" fill="#52694f" stroke="#edf0dc" strokeWidth="3" paintOrder="stroke">{name}</text></g>:null;})}
+        {towns.map(([name,lat,lng])=>{const p=point(lat,lng);return inside(p)?<g key={name}><circle cx={p.x} cy={p.y} r="3" fill="#7e8e7a"/><text x={p.x+7} y={p.y-5} className="text-[31px] sm:text-[19px]" fontWeight="600" fill="#52694f" stroke="#edf0dc" strokeWidth="3" paintOrder="stroke">{name}</text></g>:null;})}
         {originPoint&&<g><circle cx={originPoint.x} cy={originPoint.y} r="10" fill="#fff" stroke="#ba842f" strokeWidth="4"/><circle cx={originPoint.x} cy={originPoint.y} r="4" fill="#ba842f"/></g>}
       </svg>
       {clusters.map(c=>{

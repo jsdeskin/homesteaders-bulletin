@@ -3,6 +3,7 @@ import {useEffect,useState} from "react";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import Link from "next/link";
 import {useBulletinAccount,type Profile} from "@/lib/use-bulletin-account";
+import {AccountNotices} from "./AccountNotices";
 import {paymentMethods} from "@/lib/listing-draft";
 export function AccountPanel(){
   const {client,user,profile,setProfile,loading,authIssue,verified}=useBulletinAccount();
@@ -25,6 +26,7 @@ export function AccountPanel(){
     {!user.phone_confirmed_at&&<form className="mt-4 space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{const normalized=phone.replace(/[\s()-]/g,"");if(!/^\+1\d{10}$/.test(normalized))throw new Error("Enter a US number starting with +1.");const {error}=await client.auth.updateUser({phone:normalized});if(error)throw error;setPhone(normalized);setSent(true);setNotice("Check your phone for a verification code.");});}}><label className="field">Mobile number<input type="tel" autoComplete="tel" placeholder="+15095550123" value={phone} onChange={e=>{setPhone(e.target.value);setSent(false);}} required/></label><button className="outline-btn" disabled={busy}>Send code</button></form>}
     {!user.phone_confirmed_at&&sent&&<form className="mt-3 space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{const {error}=await client.auth.verifyOtp({phone,token:code,type:"phone_change"});if(error)throw error;setNotice("Phone verification complete.");});}}><label className="field">Verification code<input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value)} required/></label><button className="primary-btn" disabled={busy}>Verify phone</button></form>}
     <p className="fine-print mt-3">Contact details remain private. Account verification is not a food-safety certification.</p><p className="mt-2 text-sm" role="status">{notice}</p></section>
+    <AccountNotices client={client} userId={user.id}/>
     <ProfileEditor key={user.id+":"+(profile?.display_name??"new")} profile={profile} userId={user.id} verified={verified} onSave={async p=>{const {id,...fields}=p;const {error}=profile?await client.from("bulletin_profiles").update(fields).eq("id",id):await client.from("bulletin_profiles").insert(p);if(error)throw error;setProfile(p);}}/>
     <div className="flex flex-wrap gap-2"><Link href="/my-listings" className="outline-btn">My listings</Link>{verified&&moderatorId===user.id&&<Link href="/moderation" className="outline-btn">Moderation</Link>}<button className="outline-btn" disabled={busy} onClick={()=>void run(async()=>{const {error}=await client.auth.signOut();if(error)throw error;})}>Sign out</button></div>
   </div>;

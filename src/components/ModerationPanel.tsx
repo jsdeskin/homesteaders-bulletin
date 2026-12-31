@@ -4,12 +4,14 @@ import Link from "next/link";
 import {useBulletinAccount} from "@/lib/use-bulletin-account";
 import {kindLabels,speciesLabels,unitLabels,type Kind,type Species,type Unit} from "@/lib/listing-draft";
 import {categories} from "@/lib/data";
+import {actionLabels,type AccountAction} from "./AccountNotices";
 
 type QueueItem={id:string;content_revision:string;kind:Kind;category:string;title:string;description:string;city:string;quantity:number;price_usd:number|null;price_unit:Unit|null;species:Species|null;share_size:string|null;processing_date:string|null;butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;status:string;photo_path:string|null;created_at:string;expires_at:string;lawful_attestation:boolean;own_flock_farm_pickup:boolean;pasteurized_dairy:boolean;pre_slaughter_share:boolean;display_name:string;reports:{reason:string;note:string;created_at:string}[]};
 type HistoryItem={id:string;title:string|null;action:string;reason:string;before_status:string;after_status:string;created_at:string};
-type Filter="pending"|"reported"|"history";
+type Appeal={id:string;action:AccountAction;reason:string;created_at:string;ends_at:string|null;appeal:string;appealed_at:string;display_name:string|null};
+type Filter="pending"|"reported"|"history"|"appeals";
 type Action="approve"|"reject"|"remove"|"dismiss_reports";
-type ReviewState={key:string;allowed:boolean;items:QueueItem[];history:HistoryItem[];photos:Record<string,string>;error:string};
+type ReviewState={key:string;allowed:boolean;items:QueueItem[];history:HistoryItem[];appeals:Appeal[];photos:Record<string,string>;error:string};
 const dollars=(value:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(value);
 const dateTime=(value:string)=>new Date(value).toLocaleString("en-US",{timeZone:"America/Los_Angeles"});
 const actionNames:Record<Action,string>={approve:"Approve listing",reject:"Reject listing",remove:"Remove listing",dismiss_reports:"Dismiss reports"};
@@ -21,14 +23,16 @@ export function ModerationPanel(){
   useEffect(()=>{
     if(!client||!user?.id||!verified)return;
     let active=true;
-    const next:ReviewState={key,allowed:false,items:[],history:[],photos:{},error:""};
+    const next:ReviewState={key,allowed:false,items:[],history:[],appeals:[],photos:{},error:""};
     async function load(){
       try{
         const {data:allowed,error}=await client!.rpc("bulletin_is_moderator");
         if(error)throw error;
         next.allowed=allowed===true;
         if(next.allowed){
-          if(filter==="history"){
+          if(filter==="appeals"){
+            const {data,error}=await client!.rpc("bulletin_account_appeals");if(error)throw error;next.appeals=(data??[]) as Appeal[];
+          }else if(filter==="history"){
             const {data,error}=await client!.rpc("bulletin_moderation_history");
             if(error)throw error;
             next.history=(data??[]) as HistoryItem[];
@@ -59,6 +63,24 @@ export function ModerationPanel(){
       setNotice("Review saved.");setRefresh(v=>v+1);
     }catch(e){setNotice(e instanceof Error?e.message:"Could not save review. Refresh and retry.");}finally{setBusy(false);}
   }
+  async function accountAction(item:QueueItem,action:AccountAction,days:number,reason:string){
+    if(!client||busy)return;
+    setBusy(true);setNotice("");
+    try{
+      const {error}=await client.rpc("bulletin_account_action",{p_id:item.id,p_revision:item.content_revision,p_action:action,p_days:days,p_reason:reason});
+      if(error){setNotice(error.message);return;}
+      setNotice("Account action recorded.");setRefresh(n=>n+1);
+    }catch{setNotice("Could not record the account action.");}finally{setBusy(false);}
+  }
+  async function resolveAppeal(item:Appeal,decision:"uphold"|"lift",note:string){
+    if(!client||busy)return;
+    setBusy(true);setNotice("");
+    try{
+      const {error}=await client.rpc("bulletin_resolve_appeal",{p_id:item.id,p_decision:decision,p_note:note});
+      if(error){setNotice(error.message);return;}
+      setNotice("Appeal decision saved.");setRefresh(n=>n+1);
+    }catch{setNotice("Could not save the appeal decision.");}finally{setBusy(false);}
+  }
   if(loading)return <p role="status">Checking your account…</p>;
   if(!user||!verified)return <section className="calculator-panel"><p>A verified moderator account is required.</p><Link href="/account" className="primary-btn mt-4">Your account</Link></section>;
   const current=state?.key===key?state:null;
@@ -67,16 +89,16 @@ export function ModerationPanel(){
   return <div className="space-y-4">
     <p className="text-muted">Review seller-submitted listings and photos before they appear on the public bulletin. Review reported content separately.</p>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Review queue">
-      {([["pending","Pending review"],["reported","Reports"],["history","History"]] as const).map(([value,label])=><button key={value} aria-pressed={filter===value} className={filter===value?"primary-btn":"outline-btn"} disabled={busy} onClick={()=>{setFilter(value);setNotice("");}}>{label}</button>)}
+      {([["pending","Pending review"],["reported","Reports"],["history","History"],["appeals","Appeals"]] as const).map(([value,label])=><button key={value} aria-pressed={filter===value} className={filter===value?"primary-btn":"outline-btn"} disabled={busy} onClick={()=>{setFilter(value);setNotice("");}}>{label}</button>)}
       <button className="outline-btn" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>Refresh</button>
     </div>
     <p role="status" className="text-sm">{notice||current.error}</p>
-    {filter==="history"?current.history.length?current.history.map(item=><article key={item.id} className="calculator-panel"><h2 className="font-bold text-green-d">{item.title??"Deleted listing"}</h2><p>{item.action.replaceAll("_"," ")} · {item.before_status} → {item.after_status}</p><p className="whitespace-pre-wrap">{item.reason}</p><p className="fine-print">{dateTime(item.created_at)} Pacific</p></article>):<p className="calculator-panel">No moderation history yet.</p>:
-      current.items.length?current.items.map(item=><ReviewCard key={item.id+":"+item.content_revision} item={item} photo={item.photo_path?current.photos[item.photo_path]:undefined} busy={busy} onReview={(action,reason)=>void moderate(item,action,reason)}/>):<p className="calculator-panel">{filter==="pending"?"No listings awaiting review.":"No unresolved reports."}</p>}
+    {filter==="appeals"?current.appeals.length?current.appeals.map(item=><AppealCard key={item.id} item={item} busy={busy} onResolve={(decision,note)=>void resolveAppeal(item,decision,note)}/>):<p className="calculator-panel">No pending account appeals.</p>:filter==="history"?current.history.length?current.history.map(item=><article key={item.id} className="calculator-panel"><h2 className="font-bold text-green-d">{item.title??"Deleted listing"}</h2><p>{item.action.replaceAll("_"," ")} · {item.before_status} → {item.after_status}</p><p className="whitespace-pre-wrap">{item.reason}</p><p className="fine-print">{dateTime(item.created_at)} Pacific</p></article>):<p className="calculator-panel">No moderation history yet.</p>:
+      current.items.length?current.items.map(item=><ReviewCard key={item.id+":"+item.content_revision} item={item} photo={item.photo_path?current.photos[item.photo_path]:undefined} busy={busy} onReview={(action,reason)=>void moderate(item,action,reason)} onAccountAction={(action,days,reason)=>void accountAction(item,action,days,reason)}/>):<p className="calculator-panel">{filter==="pending"?"No listings awaiting review.":"No unresolved reports."}</p>}
     <p className="fine-print">Showing up to 50 records. Do not approve prohibited items, individual meat cuts, raw milk, companion animals, wild game, or unclear share arrangements. Manual approval is not a legal or food-safety certification.</p>
   </div>;
 }
-function ReviewCard({item,photo,busy,onReview}:{item:QueueItem;photo?:string;busy:boolean;onReview:(action:Action,reason:string)=>void}){
+function ReviewCard({item,photo,busy,onReview,onAccountAction}:{item:QueueItem;photo?:string;busy:boolean;onReview:(action:Action,reason:string)=>void;onAccountAction:(action:AccountAction,days:number,reason:string)=>void}){
   const [reason,setReason]=useState(""),[checked,setChecked]=useState(false),[loadedPhoto,setLoadedPhoto]=useState("");
   const hasReason=reason.trim().length>=3,photoOK=!item.photo_path||!!photo&&loadedPhoto===photo;
   const category=categories.find(c=>c.key===item.category);
@@ -103,5 +125,25 @@ function ReviewCard({item,photo,busy,onReview}:{item:QueueItem;photo?:string;bus
       {item.status==="active"&&<button className="outline-btn" disabled={busy||!hasReason} onClick={()=>onReview("remove",reason)}>{actionNames.remove}</button>}
       {!!item.reports.length&&<button className="outline-btn" disabled={busy||!hasReason} onClick={()=>onReview("dismiss_reports",reason)}>{actionNames.dismiss_reports}</button>}
     </div>
+    <AccountActionForm busy={busy} onAction={onAccountAction}/>
   </article>;
+}
+
+function AccountActionForm({busy,onAction}:{busy:boolean;onAction:(action:AccountAction,days:number,reason:string)=>void}){
+  const [action,setAction]=useState<AccountAction>("warn"),[days,setDays]=useState(7),[reason,setReason]=useState(""),[confirmed,setConfirmed]=useState(false);
+  return <details className="border-t border-line pt-3"><summary className="font-bold text-green-d cursor-pointer">Account action</summary><form className="mt-3 space-y-3" onSubmit={e=>{e.preventDefault();if(confirmed)onAction(action,days,reason.trim());}}>
+    <label className="field">Action<select value={action} onChange={e=>{setAction(e.target.value as AccountAction);setConfirmed(false);}}>{Object.entries(actionLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+    {action!=="warn"&&<label className="field">Duration<select value={days} onChange={e=>{setDays(Number(e.target.value));setConfirmed(false);}}>{[1,7,30].map(d=><option key={d} value={d}>{d} day{d===1?"":"s"}</option>)}</select></label>}
+    <p className="fine-print">{action==="warn"?"A private notice only; no account privileges change.":action==="restrict"?"Prevents new listings, edits, renewals and photo uploads. Existing approved listings remain unless separately removed.":"Hides the seller’s public profile and active/pending listings, and blocks new posting and messaging. Listings do not automatically return after expiration or appeal."}</p>
+    <label className="field">Reason shown to account holder<textarea value={reason} onChange={e=>{setReason(e.target.value);setConfirmed(false);}} minLength={5} maxLength={500} required/></label>
+    <label className="check-row"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} required/>I reviewed the evidence and understand this action affects the account. Do not include reporter identity or private information.</label>
+    <button className="outline-btn" disabled={busy||!confirmed||reason.trim().length<5}>Record account action</button>
+  </form></details>;
+}
+function AppealCard({item,busy,onResolve}:{item:Appeal;busy:boolean;onResolve:(decision:"uphold"|"lift",note:string)=>void}){
+  const [note,setNote]=useState("");
+  return <article className="calculator-panel space-y-3"><h2 className="font-bold text-green-d">{actionLabels[item.action]} · {item.display_name??"Account"}</h2><p className="text-sm"><b>Original reason:</b> {item.reason}</p><p className="text-sm whitespace-pre-wrap break-words"><b>Appeal:</b> {item.appeal}</p><p className="fine-print">Submitted {dateTime(item.appealed_at)} Pacific</p>
+    <label className="field">Decision explanation (visible to account holder)<textarea minLength={5} maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/></label>
+    <div className="flex flex-wrap gap-2"><button className="primary-btn" disabled={busy||note.trim().length<5} onClick={()=>onResolve("lift",note.trim())}>Lift action</button><button className="outline-btn" disabled={busy||note.trim().length<5} onClick={()=>onResolve("uphold",note.trim())}>Uphold action</button></div>
+    <p className="fine-print">Lifting a suspension does not automatically republish listings.</p></article>;
 }
