@@ -5,6 +5,7 @@ import Link from "next/link";
 import {useBulletinAccount,type Profile} from "@/lib/use-bulletin-account";
 import {copiedEmailToken} from "@/lib/auth-callback";
 import {AccountNotices} from "./AccountNotices";
+import {regionOptions} from "@/lib/regions";
 import {paymentMethods} from "@/lib/listing-draft";
 export function AccountPanel(){
   const {client,user,profile,setProfile,loading,authIssue,verified}=useBulletinAccount();
@@ -28,7 +29,7 @@ export function AccountPanel(){
     {!user.phone_confirmed_at&&sent&&<form className="mt-3 space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{const {error}=await client.auth.verifyOtp({phone,token:code,type:"phone_change"});if(error)throw error;setNotice("Phone verification complete.");});}}><label className="field">Verification code<input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value)} required/></label><button className="primary-btn" disabled={busy}>Verify phone</button></form>}
     <p className="fine-print mt-3">Contact details remain private. Account verification is not a food-safety certification. <Link href="/guidelines" className="back-link">Listing guidelines</Link></p><p className="mt-2 text-sm" role="status">{notice}</p></section>
     <AccountNotices client={client} userId={user.id}/>
-    <ProfileEditor key={user.id+":"+(profile?"saved":"new")} profile={profile} userId={user.id} verified={verified} onSave={async p=>{const {id,state,display_name,city,payment_methods,is_public}=p;const fields={display_name,city,payment_methods,is_public};const {error}=profile?await client.from("bulletin_profiles").update(fields).eq("id",id):await client.from("bulletin_profiles").insert({id,state,...fields});if(error)throw error;setProfile(p);}}/>
+    <ProfileEditor key={user.id+":"+(profile?"saved":"new")} profile={profile} userId={user.id} verified={verified} onSave={async p=>{const {id,state,display_name,city,payment_methods,is_public}=p;const fields={display_name,city,state,payment_methods,is_public};const {error}=profile?await client.from("bulletin_profiles").update(fields).eq("id",id):await client.from("bulletin_profiles").insert({id,...fields});if(error)throw error;setProfile(p);}}/>
     <div className="flex flex-wrap gap-2"><Link href="/my-listings" className="outline-btn">My listings</Link>{verified&&moderatorId===user.id&&<Link href="/moderation" className="outline-btn">Moderation</Link>}<button className="outline-btn" disabled={busy} onClick={()=>void run(async()=>{const {error}=await client.auth.signOut();if(error)throw error;})}>Sign out</button></div>
   </div>;
 }
@@ -105,7 +106,7 @@ function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}
 }
 function ProfileEditor({profile,userId,verified,onSave}:{profile:Profile|null;userId:string;verified:boolean;onSave:(p:Profile)=>Promise<void>}){
   const [name,setName]=useState(profile?.display_name??""),[city,setCity]=useState(profile?.city??""),[methods,setMethods]=useState<string[]>(profile?.payment_methods??[]),[isPublic,setPublic]=useState(profile?.is_public??false),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
-  const state=profile?.state??"WA";
+  const [state,setState]=useState(profile?.state??"");
   const savedPublic=profile?.is_public===true;
   const buttonLabel=isPublic?(savedPublic?"Save profile changes":"Save & publish profile"):(savedPublic?"Save & make profile private":"Save private profile");
   return <form className="calculator-panel space-y-4" onSubmit={async e=>{
@@ -119,7 +120,7 @@ function ProfileEditor({profile,userId,verified,onSave}:{profile:Profile|null;us
     <div className="field"><label htmlFor="seller-display-name">Display name or farm name</label><input id="seller-display-name" aria-describedby="seller-name-help" value={name} placeholder="e.g. Cedar Creek Farm" minLength={2} maxLength={60} onChange={e=>setName(e.target.value)} required/><small id="seller-name-help">Use a farm, ranch, business or personal name. Spaces and capital letters are welcome (2–60 characters). No username format or contact details needed.</small></div>
     <div className="form-grid">
       <div className="field"><label htmlFor="seller-city">City</label><input id="seller-city" autoComplete="address-level2" placeholder="e.g. Entiat" value={city} minLength={2} maxLength={60} onChange={e=>setCity(e.target.value)} required/></div>
-      <div className="field"><label htmlFor="seller-state">State</label><input id="seller-state" value={state==="WA"?"Washington (WA)":state} readOnly className="!bg-panel" aria-describedby="seller-state-help"/><small id="seller-state-help">Washington is our first listing region. More states are planned.</small></div>
+      <div className="field"><label htmlFor="seller-state">State</label><select id="seller-state" autoComplete="address-level1" value={state} onChange={e=>setState(e.target.value)} required><option value="">Choose state or territory</option>{regionOptions.map(([code,region])=><option key={code} value={code}>{region.name}</option>)}</select></div>
     </div>
     <fieldset><legend className="font-bold text-green-d mb-2">Preferred payment methods</legend><div className="flex flex-wrap gap-2">{Object.entries(paymentMethods).map(([key,label])=><label key={key} className="check-pill"><input type="checkbox" checked={methods.includes(key)} onChange={e=>setMethods(old=>e.target.checked?[...old,key]:old.filter(v=>v!==key))}/>{label}</label>)}</div><p className="fine-print mt-2">Informational only. Buyers and sellers arrange payments privately. Never share account handles or financial details here.</p></fieldset>
     <section className="rounded-xl border border-line p-4 space-y-3" aria-labelledby="profile-visibility-title">

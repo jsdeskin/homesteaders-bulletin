@@ -2,8 +2,9 @@
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import {useBulletinAccount} from "@/lib/use-bulletin-account";
-import {pacificDay,plusDays} from "@/lib/listing-draft";
-type OwnListing={id:string;title:string;kind:string;status:string;quantity:number;expires_at:string;last_refreshed_at:string;need_by:string|null};
+import {localDay} from "@/lib/regions";
+import {plusDays} from "@/lib/listing-draft";
+type OwnListing={id:string;title:string;kind:string;status:string;quantity:number;expires_at:string;last_refreshed_at:string;need_by:string|null;time_zone:string};
 
 export function MyListings(){
   const {client,user,loading,verified}=useBulletinAccount();
@@ -15,7 +16,7 @@ export function MyListings(){
   useEffect(()=>{
     if(!client||!uid)return;
     let active=true;
-    client.from("bulletin_listings").select("id,title,kind,status,quantity,expires_at,last_refreshed_at,need_by").eq("seller_id",uid).order("created_at",{ascending:false}).then(({data,error})=>{
+    client.from("bulletin_listings").select("id,title,kind,status,quantity,expires_at,last_refreshed_at,need_by,time_zone").eq("seller_id",uid).order("created_at",{ascending:false}).then(({data,error})=>{
       if(active)setResult({key,items:data??[],error:error?"Could not load your listings.":""});
     });
     return()=>{active=false;};
@@ -37,7 +38,6 @@ export function MyListings(){
     if(error)setError(error.message);else{setEdit(null);setNotice("Need-by date updated.");setRevision(n=>n+1);}
   }
   const current=result?.key===key?result:null;
-  const today=clock?pacificDay(new Date(clock)):null;
   const attention=clock?(current?.items??[]).filter(item=>["active","pending"].includes(item.status)&&item.quantity>0&&new Date(item.expires_at).getTime()-clock<=7*86400000):[];
   const alreadyExpired=attention.filter(item=>new Date(item.expires_at).getTime()<=clock).length;
   const dueSoon=attention.length-alreadyExpired;
@@ -47,6 +47,7 @@ export function MyListings(){
     {notice&&<p role="status">{notice}</p>}
     {!!attention.length&&<section className="rounded-xl border border-[#d8c7a3] bg-[#fbf4e5] p-4" aria-label="Listing reminders"><h2 className="font-extrabold text-green-d">Listing reminders</h2><p className="text-sm mt-1">{dueSoon>0&&<>{dueSoon} listing{dueSoon===1?"":"s"} expiring within 7 days. </>}{alreadyExpired>0&&<>{alreadyExpired} expired listing{alreadyExpired===1?"":"s"}.</>}</p><p className="fine-print mt-1">Renew eligible listings or mark them fulfilled to keep the board current.</p><ul className="mt-3 space-y-1">{attention.slice(0,8).map(item=><li key={item.id}><a className="back-link" href={"#listing-"+item.id}>{item.title}</a></li>)}</ul>{attention.length>8&&<p className="text-xs text-muted mt-1">See all your listings below.</p>}</section>}
     {!current?<p role="status">Loading your listings…</p>:current.items.length===0&&!current.error?<div className="empty-board"><p>No listings yet.</p></div>:current.items.map(item=>{
+      const today=clock?localDay(item.time_zone||"America/Los_Angeles",new Date(clock)):null;
       const remaining=clock?new Date(item.expires_at).getTime()-clock:Infinity;
       const expired=remaining<=0;
       const manageable=["active","pending"].includes(item.status);
@@ -56,7 +57,7 @@ export function MyListings(){
       const status=wanted&&item.status==="sold"?"Fulfilled":manageable&&expired?"Expired":item.status;
       return <article key={item.id} id={"listing-"+item.id} className="calculator-panel scroll-mt-24">
         <div className="flex justify-between gap-3"><h2 className="font-extrabold text-lg break-words">{item.title}</h2><span className="text-sm font-bold text-green-d capitalize">{status}</span></div>
-        <p className="text-sm text-muted mt-1">{wanted?item.quantity+" needed":item.quantity+" available"} · {manageable?(wanted?"Need by "+item.need_by:"Expires "+new Date(item.expires_at).toLocaleDateString("en-US",{timeZone:"America/Los_Angeles"})):"Not public"}</p>
+        <p className="text-sm text-muted mt-1">{wanted?item.quantity+" needed":item.quantity+" available"} · {manageable?(wanted?"Need by "+item.need_by:"Expires "+new Date(item.expires_at).toLocaleDateString("en-US",{timeZone:item.time_zone||"America/Los_Angeles"})):"Not public"}</p>
         {manageable&&!expired&&remaining<=7*86400000&&<p className="mt-2 text-sm font-bold text-[#8a5c21]">{remaining<=86400000?"Expires within 24 hours":"Expires within "+Math.ceil(remaining/86400000)+" days"}</p>}
         {verified&&!expired&&["active","pending","rejected"].includes(item.status)&&item.quantity>0&&<Link href={"/edit/"+item.id} className="outline-btn mt-3">Edit listing</Link>}
         {manageable&&<div className="flex flex-wrap gap-2 mt-3">
@@ -68,7 +69,7 @@ export function MyListings(){
         </div>}
         {wanted&&manageable&&today&&edit?.id===item.id&&<form className="mt-4 border-t border-line pt-4 space-y-3" onSubmit={e=>{e.preventDefault();void updateNeedBy(item.id,edit.date);}}>
           <label className="field">New need-by date<input type="date" min={today} max={plusDays(today,14)} required value={edit.date} onChange={e=>setEdit({id:item.id,date:e.target.value})}/></label>
-          <p className="fine-print">Requests expire automatically at the end of this date, Pacific time. Extend once a week or after expiration.</p>
+          <p className="fine-print">Requests expire automatically at the end of this date, pickup-area local time. Extend once a week or after expiration.</p>
           <div className="flex flex-wrap gap-2"><button className="primary-btn" disabled={!!busy}>Save date</button><button className="outline-btn" type="button" disabled={!!busy} onClick={()=>setEdit(null)}>Cancel</button></div>
         </form>}
       </article>;

@@ -63,7 +63,7 @@ export function guidedDraft(input:string):Suggestion{
   if(!result.kind)result.questions.push("Is this for sale, wanted, free or trade?");
   if(result.quantity===null)result.questions.push("How many are available or needed?");
   if(result.kind==="sale"&&(result.price_usd===null||result.price_unit===null))result.questions.push("Confirm the price and unit.");
-  if(!result.city||!result.postal_code)result.questions.push("Confirm the Washington pickup city and ZIP.");
+  if(!result.city||!result.postal_code)result.questions.push("Confirm the pickup city, state and ZIP.");
   if(result.category==="meat")result.questions.push("Confirm the share size, pre-slaughter arrangement and future processing date.");
   if(result.kind==="wanted")result.questions.push("Choose a need-by date.");
   return result;

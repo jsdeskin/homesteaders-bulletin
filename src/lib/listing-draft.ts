@@ -1,5 +1,5 @@
 import {categories} from "./data";
-import {waZipCodes} from "./wa-zips";
+import {effectiveZone,isRegion,localDay,validPostalCode} from "./regions";
 
 export const paymentMethods = {cash:"Cash", check:"Check", venmo:"Venmo", zelle:"Zelle", paypal:"PayPal", arrange:"Arrange directly"} as const;
 export const speciesLabels = {cattle:"Cattle",pig:"Pigs",sheep:"Sheep",goat:"Goats",chicken:"Chickens",duck:"Ducks",goose:"Geese",turkey:"Turkeys"} as const;
@@ -11,25 +11,25 @@ export type Kind = keyof typeof kindLabels;
 export type Species = keyof typeof speciesLabels;
 export type Unit = keyof typeof unitLabels;
 export type Draft = {
-  kind:Kind; category:string; title:string; description:string; city:string; postal_code:string; quantity:string;
+  kind:Kind; category:string; title:string; description:string; city:string; state:string; time_zone:string; postal_code:string; quantity:string;
   price_usd:string; price_unit:Unit; species:Species; share_size:"whole"|"half"|"quarter"; processing_date:string;
   livestock_breed:string; livestock_age:string; livestock_sex:""|keyof typeof livestockSexLabels; livestock_purpose:""|keyof typeof livestockPurposeLabels;
   butcher_rate:string; butcher_flat_fee:string; butcher_fee_scope:"animal"|"share"; need_by:string;
   lawful_attestation:boolean; own_flock_farm_pickup:boolean; pasteurized_dairy:boolean; pre_slaughter_share:boolean;
 };
-export const initialDraft:Draft={kind:"sale",category:"produce",title:"",description:"",city:"",postal_code:"",quantity:"1",price_usd:"",price_unit:"each",species:"cattle",share_size:"whole",processing_date:"",livestock_breed:"",livestock_age:"",livestock_sex:"",livestock_purpose:"",butcher_rate:"",butcher_flat_fee:"",butcher_fee_scope:"share",need_by:"",lawful_attestation:false,own_flock_farm_pickup:false,pasteurized_dairy:false,pre_slaughter_share:false};
+export const initialDraft:Draft={kind:"sale",category:"produce",title:"",description:"",city:"",state:"",time_zone:"",postal_code:"",quantity:"1",price_usd:"",price_unit:"each",species:"cattle",share_size:"whole",processing_date:"",livestock_breed:"",livestock_age:"",livestock_sex:"",livestock_purpose:"",butcher_rate:"",butcher_flat_fee:"",butcher_fee_scope:"share",need_by:"",lawful_attestation:false,own_flock_farm_pickup:false,pasteurized_dairy:false,pre_slaughter_share:false};
 export function pacificDay(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
 }
 export function plusDays(day:string,days:number) {const value=new Date(day+"T12:00:00Z");value.setUTCDate(value.getUTCDate()+days);return value.toISOString().slice(0,10);}
 export function sharesFor(species:Species) {return species==="cattle"?["whole","half","quarter"] as const:["whole","half"] as const;}
-export function validDraft(d:Draft,photo:boolean,today=pacificDay()):string|null {
+export function validDraft(d:Draft,photo:boolean,today=localDay(effectiveZone(d.state,d.time_zone))):string|null {
   const meat=d.category==="meat", wanted=d.kind==="wanted";
   const content=d.title+" "+d.description+(d.category==="livestock"?" "+d.livestock_breed+" "+d.livestock_age:"");
   if(!categories.some(c=>c.key===d.category)) return "Choose a category.";
   if(d.title.trim().length<5 || d.title.trim().length>100) return "Enter a title between 5 and 100 characters.";
   if(d.description.trim().length<10 || d.description.trim().length>1600) return "Enter a description between 10 and 1,600 characters.";
-  if(d.city.trim().length<2 || d.city.trim().length>60 || !waZipCodes.has(d.postal_code)) return "Enter a Washington city and pickup-area ZIP code (not a PO box).";
+  if(d.city.trim().length<2 || d.city.trim().length>60 || !isRegion(d.state) || !validPostalCode(d.postal_code)) return "Enter a city, US state or territory, and five-digit pickup-area ZIP code.";
   if(!Number.isInteger(Number(d.quantity)) || Number(d.quantity)<1 || Number(d.quantity)>1000) return "Enter an available quantity between 1 and 1,000.";
   if(d.kind==="sale" && (!d.price_usd || !Number.isFinite(Number(d.price_usd)) || Number(d.price_usd)<=0 || Number(d.price_usd)>99999999.99)) return "Enter a positive price.";
   if(wanted && (!d.need_by || d.need_by<today || d.need_by>plusDays(today,14))) return "Choose a need-by date within the next 14 days.";
@@ -50,7 +50,7 @@ export function validDraft(d:Draft,photo:boolean,today=pacificDay()):string|null
 export function listingPayload(d:Draft,id:string,seller_id:string,photo_path:string|null){
   const meat=d.category==="meat", wanted=d.kind==="wanted", sale=d.kind==="sale";
   return {id,seller_id,kind:d.kind,category:d.category,title:d.title.trim(),description:d.description.trim(),
-    city:d.city.trim(),postal_code:d.postal_code,quantity:Number(d.quantity),price_usd:sale?Number(d.price_usd):null,
+    city:d.city.trim(),state:d.state,time_zone:effectiveZone(d.state,d.time_zone),postal_code:d.postal_code,quantity:Number(d.quantity),price_usd:sale?Number(d.price_usd):null,
     price_unit:sale?d.price_unit:null,species:meat||d.category==="livestock"?d.species:null,share_size:meat?d.share_size:null,
     processing_date:meat&&sale?d.processing_date:null,butcher_rate:meat&&sale&&d.butcher_rate!==""?Number(d.butcher_rate):null,
     butcher_flat_fee:meat&&sale&&d.butcher_flat_fee!==""?Number(d.butcher_flat_fee):null,

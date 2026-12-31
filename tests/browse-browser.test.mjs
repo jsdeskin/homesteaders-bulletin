@@ -20,10 +20,11 @@ const feed=createServer(async(req,res)=>{
     const seller=url.searchParams.get('seller_id')?.replace(/^eq\./,'');
     res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(rows.filter(r=>!seller||r.seller_id===seller)));return;
   }
-  if(url.pathname!=='/rest/v1/rpc/bulletin_search_feed'){res.writeHead(404);res.end('{}');return;}
+  if(url.pathname==='/rest/v1/bulletin_zip_centroids'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify([{latitude:47.9791,longitude:-120.6233}]));return;}
+  if(url.pathname!=='/rest/v1/rpc/bulletin_search_feed_v2'){res.writeHead(404);res.end('{}');return;}
   let raw='';for await(const chunk of req)raw+=chunk;
   const f=JSON.parse(raw);received.push(f);
-  const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_zip||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
+  const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_state||r.state===f.p_state)&&(!f.p_zip||f.p_radius===0||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(matched));
 });
 feed.listen(0,'127.0.0.1');await once(feed,'listening');
@@ -34,7 +35,7 @@ let browser;
 try{
   for(let i=0;i<20;i++){try{if((await fetch(base,{signal:AbortSignal.timeout(2000)})).ok)break;}catch{}await new Promise(r=>setTimeout(r,300));if(i===19)throw Error('App failed to start: '+log);}
   const html=await (await fetch(base+'/?view=map')).text();
-  assert.ok(html.includes('2 listings near ZIP 98822')&&html.includes('Wanted farm eggs'),'Server rendered ZIP clusters and listing links');
+  assert.ok(html.includes('3 listings near 2 nearby ZIP areas')&&html.includes('Wanted farm eggs'),'Server rendered ZIP clusters and listing links');
   const nearby=await (await fetch(base+'/?view=map&zip=98822&radius=5')).text();
   assert.ok(nearby.includes('2 listings near ZIP 98822')&&!nearby.includes('Wanted farm eggs'),'Radius-filtered map');
   assert.ok(received.some(f=>f.p_zip==='98822'&&f.p_radius===5&&f.p_sort==='nearest'));
@@ -46,7 +47,7 @@ try{
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
   for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
     const page=await browser.newPage({viewport});page.setDefaultTimeout(12000);
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base,{timeout:15000});
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/?zip=98822&radius=40',{timeout:15000});
     await page.getByRole('link',{name:/Wanted garden carrots/}).waitFor();
     await page.getByRole('button',{name:'Map',exact:true}).click();
     const map=page.getByRole('region',{name:'Approximate listing map'});
@@ -63,8 +64,8 @@ try{
     await page.waitForURL(/zip=98822.*radius=5.*view=map/);
     await map.getByText('Search area',{exact:true}).waitFor();
     assert.equal(await map.getByRole('link',{name:/Wanted farm eggs/}).count(),0);
-    await map.getByRole('button',{name:'Show Washington'}).click();
-    await map.getByText('Washington',{exact:true}).waitFor();
+    await map.getByRole('button',{name:'Show nationwide'}).click();
+    await map.getByText('United States',{exact:true}).waitFor();
     const width=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
     assert.ok(width.body<=width.screen+2,JSON.stringify(width));
     assert.deepEqual(errors,[]);

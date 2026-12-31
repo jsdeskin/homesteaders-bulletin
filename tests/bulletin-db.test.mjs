@@ -73,7 +73,7 @@ await db.exec(`select public.bulletin_moderate_listing_versioned('${id}','${pend
 assert.equal((await db.query('select public.bulletin_moderation_history() as history')).rows[0].history[0].action,'approve');
 await as('anon');
 assert.equal(await count('select count(*) from public.bulletin_public_feed'),1);
-assert.equal(await count('select count(*) from public.bulletin_zip_centroids'),605);
+assert.equal(await count('select count(*) from public.bulletin_zip_centroids'),33791);
 assert.equal(await count("select count(*) from public.bulletin_search_feed('98822',5)"),1);
 assert.equal(await count("select count(*) from public.bulletin_search_feed('98801',5)"),0);
 assert.equal(await count("select count(*) from public.bulletin_search_feed('98801',40)"),1);
@@ -245,5 +245,30 @@ await as('anon');
 assert.equal(await count('select count(*) from public.bulletin_public_feed'),0);
 assert.equal(await count('select count(*) from public.bulletin_search_feed()'),0);
 assert.equal(await count('select count(*) from storage.objects'),0);
+// All US states and territories, including ZIPs without Census centroids.
+const national='66666666-6666-4666-8666-666666666666';
+await db.exec(`reset role; insert into auth.users values ('${national}','national@example.test','+10000000003',now(),now());`);
+await as('authenticated',national);
+await db.exec(`insert into public.bulletin_profiles(id,display_name,city,state,is_public) values ('${national}','Mock Farm','Boise','ID',true); update public.bulletin_profiles set state='ME',city='Portland' where id='${national}';`);
+const nationalInsert=(state,zip,city,zone,title)=>`insert into public.bulletin_listings(seller_id,kind,category,title,description,city,state,time_zone,postal_code,quantity,need_by,lawful_attestation,species) values ('${national}','wanted','livestock','${title}','Looking for an agricultural animal for a fair','${city}','${state}','${zone}','${zip}',1,(now() at time zone '${zone}')::date+2,true,'pig')`;
+await db.exec(nationalInsert('ID','83702','Boise','America/Denver','Wanted feeder pigs'));
+await db.exec(nationalInsert('ME','00501','Portland','America/New_York','Wanted fair piglets'));
+await denied(nationalInsert('XX','98822','Test','America/Los_Angeles','Invalid region'));
+await denied(nationalInsert('ME','00000','Test','America/New_York','Invalid postal format'));
+await denied(nationalInsert('ID','83702','Boise','America/New_York','Invalid pickup time zone'));
+const nationalRows=(await db.query('select id,state,postal_code,time_zone,need_by,expires_at,content_revision from public.bulletin_listings order by state')).rows;
+assert.equal(nationalRows.length,2);
+for(const row of nationalRows){
+  const expected=(await db.query("select ((need_by+1)::timestamp at time zone time_zone)=expires_at as ok from public.bulletin_listings where id=$1",[row.id])).rows[0].ok;
+  assert.ok(expected);
+}
+await as('authenticated',moderator);
+for(const row of nationalRows)await db.exec(`select public.bulletin_moderate_listing_versioned('${row.id}','${row.content_revision}','approve','Local test only')`);
+await as('anon');
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v2(p_state=>'ID')"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v2('00501',25)"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v2('00501',0)"),2);
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v2('83702',5)"),1);
+assert.equal(await count("select count(*) from public.bulletin_search_feed_v2(p_state=>'WA')"),0);
 await db.close();
 console.log('Database role, private storage, verification, moderation, wanted expiry, ZIP-radius search, revision-safe edits, account restrictions and appeals, duplicate, listing management, private coordination, unread and mute state, optional livestock details, and AI quota checks passed.');
