@@ -3,7 +3,7 @@ import {useEffect,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {getBulletinClient,getInitialBulletinCallback} from "./bulletin-client";
 import {callbackMessage,classifyAuthCallback,cleanAuthCallback} from "./auth-callback";
-export type Profile={id:string;display_name:string;city:string;payment_methods:string[];is_public:boolean};
+export type Profile={id:string;display_name:string;city:string;state:string;payment_methods:string[];is_public:boolean};
 export function useBulletinAccount() {
   const client=getBulletinClient();
   const [user,setUser]=useState<User|null>(null),[profile,setProfile]=useState<Profile|null>(null),[loading,setLoading]=useState(!!client);
@@ -44,7 +44,7 @@ export function useBulletinAccount() {
   useEffect(()=>{
     if(!client||!id)return;
     let active=true;
-    client.from("bulletin_profiles").select("id,display_name,city,payment_methods,is_public").eq("id",id).maybeSingle().then(({data})=>{if(active)setProfile(data as Profile|null);});
+    client.from("bulletin_profiles").select("id,display_name,city,state,payment_methods,is_public").eq("id",id).maybeSingle().then(({data})=>{if(active)setProfile(data as Profile|null);});
     return ()=>{active=false;};
   },[client,id]);
   return {client,user,profile:profile?.id===id?profile:null,setProfile,loading,authIssue,verified:!!(user?.email&&user?.email_confirmed_at&&user?.phone&&user?.phone_confirmed_at)};

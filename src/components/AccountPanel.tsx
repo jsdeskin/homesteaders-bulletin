@@ -28,7 +28,7 @@ export function AccountPanel(){
     {!user.phone_confirmed_at&&sent&&<form className="mt-3 space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{const {error}=await client.auth.verifyOtp({phone,token:code,type:"phone_change"});if(error)throw error;setNotice("Phone verification complete.");});}}><label className="field">Verification code<input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value)} required/></label><button className="primary-btn" disabled={busy}>Verify phone</button></form>}
     <p className="fine-print mt-3">Contact details remain private. Account verification is not a food-safety certification. <Link href="/guidelines" className="back-link">Listing guidelines</Link></p><p className="mt-2 text-sm" role="status">{notice}</p></section>
     <AccountNotices client={client} userId={user.id}/>
-    <ProfileEditor key={user.id+":"+(profile?.display_name??"new")} profile={profile} userId={user.id} verified={verified} onSave={async p=>{const {id,...fields}=p;const {error}=profile?await client.from("bulletin_profiles").update(fields).eq("id",id):await client.from("bulletin_profiles").insert(p);if(error)throw error;setProfile(p);}}/>
+    <ProfileEditor key={user.id+":"+(profile?"saved":"new")} profile={profile} userId={user.id} verified={verified} onSave={async p=>{const {id,state,display_name,city,payment_methods,is_public}=p;const fields={display_name,city,payment_methods,is_public};const {error}=profile?await client.from("bulletin_profiles").update(fields).eq("id",id):await client.from("bulletin_profiles").insert({id,state,...fields});if(error)throw error;setProfile(p);}}/>
     <div className="flex flex-wrap gap-2"><Link href="/my-listings" className="outline-btn">My listings</Link>{verified&&moderatorId===user.id&&<Link href="/moderation" className="outline-btn">Moderation</Link>}<button className="outline-btn" disabled={busy} onClick={()=>void run(async()=>{const {error}=await client.auth.signOut();if(error)throw error;})}>Sign out</button></div>
   </div>;
 }
@@ -105,10 +105,32 @@ function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}
 }
 function ProfileEditor({profile,userId,verified,onSave}:{profile:Profile|null;userId:string;verified:boolean;onSave:(p:Profile)=>Promise<void>}){
   const [name,setName]=useState(profile?.display_name??""),[city,setCity]=useState(profile?.city??""),[methods,setMethods]=useState<string[]>(profile?.payment_methods??[]),[isPublic,setPublic]=useState(profile?.is_public??false),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
-  return <form className="calculator-panel space-y-4" onSubmit={async e=>{e.preventDefault();setBusy(true);setStatus("");try{await onSave({id:userId,display_name:name.trim(),city:city.trim(),payment_methods:methods,is_public:isPublic});setStatus("Profile saved.");}catch{setStatus("Could not save your profile. Try again.");}finally{setBusy(false);}}}>
-    <h2 className="text-xl font-bold text-green-d">Seller profile</h2><div className="form-grid"><label className="field">Display name<input value={name} minLength={2} maxLength={60} onChange={e=>setName(e.target.value)} required/></label><label className="field">Washington city<input value={city} minLength={2} maxLength={60} onChange={e=>setCity(e.target.value)} required/></label></div>
+  const state=profile?.state??"WA";
+  const savedPublic=profile?.is_public===true;
+  const buttonLabel=isPublic?(savedPublic?"Save profile changes":"Save & publish profile"):(savedPublic?"Save & make profile private":"Save private profile");
+  return <form className="calculator-panel space-y-4" onSubmit={async e=>{
+    e.preventDefault();setBusy(true);setStatus("");
+    try{
+      await onSave({id:userId,display_name:name.trim(),city:city.trim(),state,payment_methods:methods,is_public:isPublic});
+      setStatus(isPublic?"Your public seller profile has been saved.":"Your private seller profile has been saved.");
+    }catch{setStatus("Could not save your profile. Check your details and try again.");}finally{setBusy(false);}
+  }}>
+    <h2 className="text-xl font-bold text-green-d">Seller profile</h2>
+    <div className="field"><label htmlFor="seller-display-name">Display name or farm name</label><input id="seller-display-name" aria-describedby="seller-name-help" value={name} placeholder="e.g. Cedar Creek Farm" minLength={2} maxLength={60} onChange={e=>setName(e.target.value)} required/><small id="seller-name-help">Use a farm, ranch, business or personal name. Spaces and capital letters are welcome (2–60 characters). No username format or contact details needed.</small></div>
+    <div className="form-grid">
+      <div className="field"><label htmlFor="seller-city">City</label><input id="seller-city" autoComplete="address-level2" placeholder="e.g. Entiat" value={city} minLength={2} maxLength={60} onChange={e=>setCity(e.target.value)} required/></div>
+      <div className="field"><label htmlFor="seller-state">State</label><input id="seller-state" value={state==="WA"?"Washington (WA)":state} readOnly className="!bg-panel" aria-describedby="seller-state-help"/><small id="seller-state-help">Washington is our first listing region. More states are planned.</small></div>
+    </div>
     <fieldset><legend className="font-bold text-green-d mb-2">Preferred payment methods</legend><div className="flex flex-wrap gap-2">{Object.entries(paymentMethods).map(([key,label])=><label key={key} className="check-pill"><input type="checkbox" checked={methods.includes(key)} onChange={e=>setMethods(old=>e.target.checked?[...old,key]:old.filter(v=>v!==key))}/>{label}</label>)}</div><p className="fine-print mt-2">Informational only. Buyers and sellers arrange payments privately. Never share account handles or financial details here.</p></fieldset>
-    <label className="check-row"><input type="checkbox" checked={isPublic} onChange={e=>setPublic(e.target.checked)}/>Publish my seller profile (display name, city and payment preferences).</label>
-    <button className="primary-btn" disabled={busy}>Save profile</button><p role="status" className="text-sm">{status}</p>{verified&&isPublic&&profile?.is_public&&<Link href="/post" className="back-link">Create a listing →</Link>}
+    <section className="rounded-xl border border-line p-4 space-y-3" aria-labelledby="profile-visibility-title">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 id="profile-visibility-title" className="font-bold text-green-d">Profile visibility</h3><span className="text-sm font-semibold text-green-d">{savedPublic?"Currently public":"Currently private"}</span></div>
+      <p className="text-sm text-muted">A public profile lets buyers recognize you and is required before posting a listing. Your display name, city, state and payment preferences are visible. Your email and phone number stay private.</p>
+      <label className="check-row"><input type="checkbox" checked={isPublic} disabled={!verified||busy} onChange={e=>setPublic(e.target.checked)}/><span><strong>Publish my seller profile</strong><span className="block text-muted">Checking this does not create a listing. Save to apply your choice.</span></span></label>
+      {!verified&&<p className="fine-print">Verify your email and phone before publishing. You can still save a private profile.</p>}
+      {savedPublic&&!isPublic&&<p className="fine-print">Making your profile private hides your public listings.</p>}
+    </section>
+    <button className="primary-btn w-full sm:w-auto" disabled={busy}>{busy?"Saving…":buttonLabel}</button>
+    <p role="status" aria-live="polite" className="text-sm font-semibold text-green-d">{status}</p>
+    {verified&&isPublic&&savedPublic&&<div className="flex flex-wrap gap-3 items-center"><Link href="/post" className="primary-btn">Create a listing →</Link><Link href={"/seller/"+userId} className="outline-btn">View public profile</Link></div>}
   </form>;
 }
