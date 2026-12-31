@@ -5,7 +5,7 @@ import {useBulletinAccount} from "@/lib/use-bulletin-account";
 import {kindLabels,speciesLabels,unitLabels,type Kind,type Species,type Unit} from "@/lib/listing-draft";
 import {categories} from "@/lib/data";
 
-type QueueItem={id:string;kind:Kind;category:string;title:string;description:string;city:string;quantity:number;price_usd:number|null;price_unit:Unit|null;species:Species|null;share_size:string|null;processing_date:string|null;butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;status:string;photo_path:string|null;created_at:string;expires_at:string;lawful_attestation:boolean;own_flock_farm_pickup:boolean;pasteurized_dairy:boolean;pre_slaughter_share:boolean;display_name:string;reports:{reason:string;note:string;created_at:string}[]};
+type QueueItem={id:string;content_revision:string;kind:Kind;category:string;title:string;description:string;city:string;quantity:number;price_usd:number|null;price_unit:Unit|null;species:Species|null;share_size:string|null;processing_date:string|null;butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;status:string;photo_path:string|null;created_at:string;expires_at:string;lawful_attestation:boolean;own_flock_farm_pickup:boolean;pasteurized_dairy:boolean;pre_slaughter_share:boolean;display_name:string;reports:{reason:string;note:string;created_at:string}[]};
 type HistoryItem={id:string;title:string|null;action:string;reason:string;before_status:string;after_status:string;created_at:string};
 type Filter="pending"|"reported"|"history";
 type Action="approve"|"reject"|"remove"|"dismiss_reports";
@@ -54,7 +54,7 @@ export function ModerationPanel(){
     if(!client||busy)return;
     setBusy(true);setNotice("");
     try{
-      const {error}=await client.rpc("bulletin_moderate_listing",{p_id:item.id,p_action:action,p_reason:reason});
+      const {error}=await client.rpc("bulletin_moderate_listing_versioned",{p_id:item.id,p_revision:item.content_revision,p_action:action,p_reason:reason});
       if(error)throw error;
       setNotice("Review saved.");setRefresh(v=>v+1);
     }catch(e){setNotice(e instanceof Error?e.message:"Could not save review. Refresh and retry.");}finally{setBusy(false);}
@@ -72,7 +72,7 @@ export function ModerationPanel(){
     </div>
     <p role="status" className="text-sm">{notice||current.error}</p>
     {filter==="history"?current.history.length?current.history.map(item=><article key={item.id} className="calculator-panel"><h2 className="font-bold text-green-d">{item.title??"Deleted listing"}</h2><p>{item.action.replaceAll("_"," ")} · {item.before_status} → {item.after_status}</p><p className="whitespace-pre-wrap">{item.reason}</p><p className="fine-print">{dateTime(item.created_at)} Pacific</p></article>):<p className="calculator-panel">No moderation history yet.</p>:
-      current.items.length?current.items.map(item=><ReviewCard key={item.id} item={item} photo={item.photo_path?current.photos[item.photo_path]:undefined} busy={busy} onReview={(action,reason)=>void moderate(item,action,reason)}/>):<p className="calculator-panel">{filter==="pending"?"No listings awaiting review.":"No unresolved reports."}</p>}
+      current.items.length?current.items.map(item=><ReviewCard key={item.id+":"+item.content_revision} item={item} photo={item.photo_path?current.photos[item.photo_path]:undefined} busy={busy} onReview={(action,reason)=>void moderate(item,action,reason)}/>):<p className="calculator-panel">{filter==="pending"?"No listings awaiting review.":"No unresolved reports."}</p>}
     <p className="fine-print">Showing up to 50 records. Do not approve prohibited items, individual meat cuts, raw milk, companion animals, wild game, or unclear share arrangements. Manual approval is not a legal or food-safety certification.</p>
   </div>;
 }

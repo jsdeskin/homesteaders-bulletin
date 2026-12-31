@@ -38,20 +38,27 @@ export function MyListings(){
   }
   const current=result?.key===key?result:null;
   const today=clock?pacificDay(new Date(clock)):null;
+  const attention=clock?(current?.items??[]).filter(item=>["active","pending"].includes(item.status)&&item.quantity>0&&new Date(item.expires_at).getTime()-clock<=7*86400000):[];
+  const alreadyExpired=attention.filter(item=>new Date(item.expires_at).getTime()<=clock).length;
+  const dueSoon=attention.length-alreadyExpired;
   return <div className="space-y-3">
     <Link href="/post" className="primary-btn">+ New listing</Link>
     {(error||current?.error)&&<p role="alert">{error||current?.error}</p>}
     {notice&&<p role="status">{notice}</p>}
+    {!!attention.length&&<section className="rounded-xl border border-[#d8c7a3] bg-[#fbf4e5] p-4" aria-label="Listing reminders"><h2 className="font-extrabold text-green-d">Listing reminders</h2><p className="text-sm mt-1">{dueSoon>0&&<>{dueSoon} listing{dueSoon===1?"":"s"} expiring within 7 days. </>}{alreadyExpired>0&&<>{alreadyExpired} expired listing{alreadyExpired===1?"":"s"}.</>}</p><p className="fine-print mt-1">Renew eligible listings or mark them fulfilled to keep the board current.</p><ul className="mt-3 space-y-1">{attention.slice(0,8).map(item=><li key={item.id}><a className="back-link" href={"#listing-"+item.id}>{item.title}</a></li>)}</ul>{attention.length>8&&<p className="text-xs text-muted mt-1">See all your listings below.</p>}</section>}
     {!current?<p role="status">Loading your listings…</p>:current.items.length===0&&!current.error?<div className="empty-board"><p>No listings yet.</p></div>:current.items.map(item=>{
-      const expired=clock>0&&new Date(item.expires_at).getTime()<=clock;
+      const remaining=clock?new Date(item.expires_at).getTime()-clock:Infinity;
+      const expired=remaining<=0;
       const manageable=["active","pending"].includes(item.status);
       const wanted=item.kind==="wanted";
       const refreshable=verified&&item.status==="active"&&!wanted&&(expired||clock>0&&new Date(item.last_refreshed_at).getTime()<=clock-7*86400000);
       const endLabel=wanted?"Mark fulfilled":"Mark sold";
       const status=wanted&&item.status==="sold"?"Fulfilled":manageable&&expired?"Expired":item.status;
-      return <article key={item.id} className="calculator-panel">
+      return <article key={item.id} id={"listing-"+item.id} className="calculator-panel scroll-mt-24">
         <div className="flex justify-between gap-3"><h2 className="font-extrabold text-lg break-words">{item.title}</h2><span className="text-sm font-bold text-green-d capitalize">{status}</span></div>
         <p className="text-sm text-muted mt-1">{wanted?item.quantity+" needed":item.quantity+" available"} · {manageable?(wanted?"Need by "+item.need_by:"Expires "+new Date(item.expires_at).toLocaleDateString("en-US",{timeZone:"America/Los_Angeles"})):"Not public"}</p>
+        {manageable&&!expired&&remaining<=7*86400000&&<p className="mt-2 text-sm font-bold text-[#8a5c21]">{remaining<=86400000?"Expires within 24 hours":"Expires within "+Math.ceil(remaining/86400000)+" days"}</p>}
+        {verified&&!expired&&["active","pending","rejected"].includes(item.status)&&item.quantity>0&&<Link href={"/edit/"+item.id} className="outline-btn mt-3">Edit listing</Link>}
         {manageable&&<div className="flex flex-wrap gap-2 mt-3">
           {!wanted&&<button disabled={!!busy} className="outline-btn" onClick={()=>void action(item.id,"quantity",Math.max(0,item.quantity-1))}>One less</button>}
           <button disabled={!!busy} className="outline-btn" onClick={()=>void action(item.id,"sold")}>{endLabel}</button>
