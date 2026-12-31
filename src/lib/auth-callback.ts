@@ -23,3 +23,19 @@ export function cleanAuthCallback(href:string):string {
   url.hash=fragment.toString();
   return url.toString();
 }
+
+// The user may copy their own unused email link into the Bulletin when an email
+// app opens it in another browser. Never navigate to, log or store the pasted URL.
+export function copiedEmailToken(input:string,projectUrl:string,accountUrl:string):string|null {
+  try{
+    if(input.length>2000)return null;
+    const url=new URL(input.trim()),project=new URL(projectUrl),account=new URL(accountUrl);
+    if(url.protocol!=="https:"||url.origin!==project.origin||url.username||url.password||url.pathname!=="/auth/v1/verify"||url.hash)return null;
+    const types=url.searchParams.getAll("type");
+    if(types.length!==1||!["email","magiclink","signup"].includes(types[0]))return null;
+    const redirects=url.searchParams.getAll("redirect_to");
+    if(redirects.length>1||redirects.length===1&&new URL(redirects[0]).href!==account.href)return null;
+    const tokens=[...url.searchParams.getAll("token"),...url.searchParams.getAll("token_hash")];
+    return tokens.length===1&&/^[A-Za-z0-9_-]{32,200}$/.test(tokens[0])?tokens[0]:null;
+  }catch{return null;}
+}

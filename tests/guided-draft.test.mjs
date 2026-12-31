@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {guidedDraft} from "../src/lib/guided-draft.ts";
+
+test("spring piglets: extracts explicit facts and asks about missing ZIP",()=>{
+  const r=guidedDraft("I have six 8-week-old Idaho Pasture Pig piglets in Entiat, $150 each. Feeder pigs.");
+  assert.ok(r.allowed);
+  assert.equal(r.category,"livestock");assert.equal(r.kind,"sale");assert.equal(r.species,"pig");
+  assert.equal(r.quantity,6);assert.equal(r.price_usd,150);assert.equal(r.price_unit,"each");
+  assert.equal(r.livestock_age,"8-week-old");assert.equal(r.livestock_breed,"Idaho Pasture Pig");assert.equal(r.livestock_purpose,"feeder");
+  assert.equal(r.city,"Entiat");assert.equal(r.postal_code,null);assert.equal(r.livestock_sex,null);
+});
+test("fair livestock does not imply registration, health or verified eligibility",()=>{
+  const r=guidedDraft("Looking for two 4-month-old Suffolk ewe lambs for a fair project. Pickup in Wenatchee, ZIP 98801.");
+  assert.ok(r.allowed);assert.equal(r.kind,"wanted");assert.equal(r.quantity,2);assert.equal(r.species,"sheep");assert.equal(r.livestock_breed,"Suffolk");assert.equal(r.livestock_purpose,"fair_project");assert.equal(r.livestock_age,"4-month-old");assert.equal(r.postal_code,"98801");
+  assert.ok(r.questions.some(q=>q.includes("need-by")));
+  assert.doesNotMatch(r.title+" "+r.description,/approved|registered|guaranteed/i);
+});
+test("share pricing extracts basis, never processing fees or actual weight",()=>{
+  const r=guidedDraft("Half pig shares available, $5 per lb hanging weight. Pickup in Entiat.");
+  assert.ok(r.allowed);assert.equal(r.category,"meat");assert.equal(r.share_size,"half");assert.equal(r.price_unit,"lb_hanging");assert.equal(r.price_usd,5);
+  assert.ok(r.questions.some(q=>q.includes("pre-slaughter")));
+});
+test("blocked products, scam-breed wording and private details fail closed",()=>{
+  for(const notes of [
+    "Goldendoodle litters available, $800 each","Puppies for sale in Washington","Raw milk available for pickup",
+    "Raw goat milk pickup in Entiat","Looking for ribeye steaks","Already packaged ground beef for sale",
+    "Venison share available","Chicken shares available","Poultry shares available","Already butchered half pig available","Piglets available, contact me at 509-555-0101","Eggs available at seller@example.test",
+    "Piglets available at 123 Main Street","Available pigs visit https://example.test",
+  ])assert.equal(guidedDraft(notes).allowed,false,notes);
+});
+test("missing or mixed facts are not invented",()=>{
+  const r=guidedDraft("Selling assorted farm goods next spring");
+  assert.ok(r.allowed);assert.equal(r.quantity,null);assert.equal(r.price_usd,null);assert.equal(r.category,null);assert.equal(r.species,null);assert.equal(r.livestock_breed,null);
+  const mixed=guidedDraft("Pigs and calves available this spring, contact through the bulletin");
+  assert.equal(mixed.species,null);assert.equal(mixed.category,null);
+  const prices=guidedDraft("Piglets available for $150 or $175 each");
+  assert.equal(prices.price_usd,null);
+});

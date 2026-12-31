@@ -8,7 +8,7 @@ import {defaultFilters,pageSize,validSearchZip,type BrowseFilters} from "@/lib/b
 export type PublicFeed={items:Listing[];state:"ready"|"setup"|"unavailable"|"invalid_location";hasMore?:boolean};
 type FeedRow={
   id:string;seller_id:string;title:string;description:string;kind:Listing["kind"];category:string;city:string;state:string;quantity:number;
-  price_usd:number|null;price_unit:keyof typeof unitLabels|null;species:string|null;share_size:string|null;processing_date:string|null;
+  price_usd:number|null;price_unit:keyof typeof unitLabels|null;species:string|null;share_size:string|null;processing_date:string|null;livestock_breed?:string|null;livestock_age?:string|null;livestock_sex?:string|null;livestock_purpose?:string|null;
   butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;photo_path:string|null;
   created_at:string;expires_at:string;grower:string;postal_code:string;approximate_lat?:number|null;approximate_lng?:number|null;distance_miles?:number|null;payment_methods:(keyof typeof paymentMethods)[];
 };
@@ -41,7 +41,7 @@ export async function getPublicFeed(id?:string,filters:BrowseFilters=defaultFilt
       id:r.id,seller_id:r.seller_id,title:r.title,description:r.description,kind:r.kind,category:r.category,city:r.city+", "+r.state,
       grower:r.grower,postal_code:r.postal_code,approximate_lat:r.approximate_lat??null,approximate_lng:r.approximate_lng??null,distance_miles:r.distance_miles??null,rate:r.price_usd,price_unit:r.price_unit,price:r.kind==="sale"&&r.price_usd&&r.price_unit?usd(r.price_usd)+" / "+unitLabels[r.price_unit]:r.kind==="wanted"?"Wanted":r.kind==="free"?"Free":"Trade",
       qty:r.quantity+(r.kind==="wanted"?" needed":r.category==="meat"?" share(s) available":" available"),photo_url:r.photo_path?photos.get(r.photo_path)??null:null,
-      share_size:r.share_size,species:r.species,processing_date:r.processing_date,butcher_rate:r.butcher_rate,butcher_fee_scope:r.butcher_fee_scope,butcher_flat_fee:r.butcher_flat_fee,
+      share_size:r.share_size,species:r.species,processing_date:r.processing_date,livestock_breed:r.livestock_breed??null,livestock_age:r.livestock_age??null,livestock_sex:r.livestock_sex??null,livestock_purpose:r.livestock_purpose??null,butcher_rate:r.butcher_rate,butcher_fee_scope:r.butcher_fee_scope,butcher_flat_fee:r.butcher_flat_fee,
       need_by:r.need_by,expires_at:r.expires_at,payment_methods:r.payment_methods.map(m=>paymentMethods[m]).filter(Boolean)
     }));
     return {items,state:"ready",hasMore};

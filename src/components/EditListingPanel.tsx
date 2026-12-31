@@ -14,13 +14,13 @@ export function EditListingPanel({id}:{id:string}){
     let active=true;
     const today=pacificDay();
     async function load(){
-      const {data,error}=await client!.from("bulletin_listings").select("id,content_revision,title,description,city,postal_code,quantity,price_usd,price_unit,species,share_size,processing_date,butcher_rate,butcher_flat_fee,butcher_fee_scope,need_by,photo_path,status,expires_at,kind,category").eq("id",id).eq("seller_id",user!.id).maybeSingle();
+      const {data,error}=await client!.from("bulletin_listings").select("id,content_revision,title,description,city,postal_code,quantity,price_usd,price_unit,species,share_size,processing_date,butcher_rate,butcher_flat_fee,butcher_fee_scope,need_by,photo_path,status,expires_at,kind,category,livestock_breed,livestock_age,livestock_sex,livestock_purpose").eq("id",id).eq("seller_id",user!.id).maybeSingle();
       if(!active)return;
       if(error||!data){setResult({key,edit:null,error:"Listing not found or no longer available for editing.",today});return;}
       if(!["active","pending","rejected"].includes(data.status)||new Date(data.expires_at)<=new Date()||data.quantity<=0){
         setResult({key,edit:null,error:"This listing is closed or expired. Renew an eligible listing before editing.",today});return;
       }
-      const draft:Draft={...initialDraft,kind:data.kind,category:data.category,title:data.title,description:data.description,city:data.city,postal_code:data.postal_code,quantity:String(data.quantity),price_usd:String(data.price_usd??""),price_unit:data.price_unit??initialDraft.price_unit,species:data.species??initialDraft.species,share_size:data.share_size??initialDraft.share_size,processing_date:data.processing_date??"",butcher_rate:String(data.butcher_rate??""),butcher_flat_fee:String(data.butcher_flat_fee??""),butcher_fee_scope:data.butcher_fee_scope??"share",need_by:data.need_by??""};
+      const draft:Draft={...initialDraft,kind:data.kind,category:data.category,title:data.title,description:data.description,city:data.city,postal_code:data.postal_code,quantity:String(data.quantity),price_usd:String(data.price_usd??""),price_unit:data.price_unit??initialDraft.price_unit,species:data.species??initialDraft.species,share_size:data.share_size??initialDraft.share_size,processing_date:data.processing_date??"",butcher_rate:String(data.butcher_rate??""),butcher_flat_fee:String(data.butcher_flat_fee??""),butcher_fee_scope:data.butcher_fee_scope??"share",need_by:data.need_by??"",livestock_breed:data.livestock_breed??"",livestock_age:data.livestock_age??"",livestock_sex:data.livestock_sex??"",livestock_purpose:data.livestock_purpose??""};
       setResult({key,edit:{id:data.id,revision:data.content_revision,photo:data.photo_path,draft},error:"",today});
     }
     void load();return()=>{active=false;};

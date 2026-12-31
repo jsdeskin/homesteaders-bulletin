@@ -3,6 +3,7 @@ import {useEffect,useState} from "react";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import Link from "next/link";
 import {useBulletinAccount,type Profile} from "@/lib/use-bulletin-account";
+import {copiedEmailToken} from "@/lib/auth-callback";
 import {AccountNotices} from "./AccountNotices";
 import {paymentMethods} from "@/lib/listing-draft";
 export function AccountPanel(){
@@ -34,7 +35,7 @@ export function AccountPanel(){
 /** Link mode is compatible with default SMTP; enable codes only with matching mail templates. */
 const emailCodeEnabled=process.env.NEXT_PUBLIC_BULLETIN_EMAIL_CODE_ENABLED==="true";
 function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}){
-  const [email,setEmail]=useState(""),[sentTo,setSentTo]=useState(""),[code,setCode]=useState("");
+  const [email,setEmail]=useState(""),[sentTo,setSentTo]=useState(""),[code,setCode]=useState(""),[copiedLink,setCopiedLink]=useState("");
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[resendAt,setResendAt]=useState(0),[clock,setClock]=useState(0);
   useEffect(()=>{
     if(!resendAt)return;
@@ -60,6 +61,20 @@ function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}
       setCode("");setNotice("Email verified. Opening your account…");
     }catch(e){setNotice(e instanceof Error?e.message:"Could not verify the code. Try again.");}finally{setBusy(false);}
   }
+  async function verifyCopiedLink(){
+    const token=copiedEmailToken(copiedLink,process.env.NEXT_PUBLIC_SUPABASE_URL??"",window.location.origin+"/account");
+    setCopiedLink("");setNotice("");
+    if(!token){setNotice("Use the original, unused Bulletin sign-in link from the latest email, not the page it opens.");return;}
+    setBusy(true);
+    try{
+      const {data,error}=await client.auth.verifyOtp({token_hash:token,type:"email"});
+      if(error||!data.session)throw new Error("This link could not be verified. It may already be used or expired. Request a fresh email and copy its link without opening it.");
+      if(sentTo&&data.user?.email?.toLowerCase()!==sentTo.toLowerCase()){
+        await client.auth.signOut();throw new Error("That email link belongs to a different address. Request a fresh email for your intended account.");
+      }
+      setNotice("Signed in. Opening your account…");
+    }catch(e){setNotice(e instanceof Error?e.message:"Could not use this sign-in link.");}finally{setBusy(false);}
+  }
   return <section className="calculator-panel space-y-4">
     <h2 className="text-xl font-bold text-green-d">{sentTo?(emailCodeEnabled?"Enter your email code":"Check your email"):"Sign in or create an account"}</h2>
     {!sentTo&&authIssue&&<p role="alert" className="rounded-xl border border-gold p-3 text-sm">{authIssue}</p>}
@@ -77,6 +92,14 @@ function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}
       <p className="text-sm text-muted">If you already opened the link, do not request another email. Return to the page opened by that link to finish verification.</p>
       <div className="flex flex-wrap gap-2"><button type="button" className="outline-btn" disabled={busy||waitSeconds>0} onClick={()=>void sendCode(sentTo)}>{waitSeconds>0?`Resend in ${waitSeconds}s`:"Resend email"}</button><button type="button" className="outline-btn" disabled={busy} onClick={()=>{setSentTo("");setCode("");setNotice("");}}>Use a different email</button></div>
     </div>}
+    {!emailCodeEnabled&&<details className="border-t border-line pt-3"><summary className="font-bold text-green-d cursor-pointer">Sign-in link keeps returning here?</summary>
+      <p className="text-sm mt-2">If your mail app opens another browser, use the newest, unused email link directly here. On your phone, press and hold <strong>Sign in</strong> in the email, choose <strong>Copy Link</strong> (do not open the link), and return to this Bulletin tab.</p>
+      <form className="mt-3 space-y-3" onSubmit={e=>{e.preventDefault();void verifyCopiedLink();}}>
+        <label className="field">Paste your copied sign-in link<input type="password" autoComplete="off" spellCheck={false} value={copiedLink} onChange={e=>setCopiedLink(e.target.value)} required maxLength={2000}/></label>
+        <button className="primary-btn" disabled={busy||!copiedLink.trim()}>Finish sign-in here</button>
+        <p className="fine-print">This is a private, one-time credential. Paste it only in this Bulletin field. Do not share it with anyone, including by chat.</p>
+      </form>
+    </details>}
     <p role="status" aria-live="polite" className="text-sm">{notice}</p>
   </section>;
 }

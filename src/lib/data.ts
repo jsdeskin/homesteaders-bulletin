@@ -44,6 +44,7 @@ export type Listing = {
   share_size: string | null;
   species: string | null;
   processing_date: string | null;
+  livestock_breed?: string|null; livestock_age?:string|null; livestock_sex?:string|null; livestock_purpose?:string|null;
   butcher_rate: number | null;
   butcher_flat_fee: number | null;
   butcher_fee_scope: string | null;
