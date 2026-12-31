@@ -9,7 +9,7 @@ npm ci
 npm run dev
 npm run lint
 npm run build
-node --test tests/meat-estimator.test.mjs tests/guided-draft.test.mjs tests/auth-callback.test.mjs
+node --test tests/meat-estimator.test.mjs tests/guided-draft.test.mjs tests/auth-callback.test.mjs tests/ai-draft-review.test.mjs tests/ai-reply-review.test.mjs
 ```
 
 Open http://localhost:3000. Supabase migrations are versioned in `supabase/migrations`. Use a separate test project for account, listing and messaging workflows. Set the application environment variables for that project, rather than using production user data. The public feed is empty without actual approved seller listings; static images are for categories only.
@@ -24,6 +24,6 @@ Open http://localhost:3000. Supabase migrations are versioned in `supabase/migra
 - Seller-stated production practices are optional discovery filters, not certifications.
 - Spring pilot priorities: agricultural livestock (with independent species and purpose filters, sex/class and per-head pricing), eggs (flock type and dozen units) and baked goods (product type, loaf/pack pricing and optional ingredients or allergen notes). Dairy is temporarily paused in browse and posting; existing data is retained.
 - Moderation, reporting, rate limits and private conversation blocking support a cleaner bulletin.
-- The guided drafting helper can work without a paid AI service. Optional server AI and external notification delivery require separate configuration.
+- The guided drafting helper works without a paid AI service. Optional server AI drafts structured listings, asks follow-up questions, and drafts seller-controlled replies using only seller notes and a listing summary. Provider activation and external notification delivery require separate configuration. AI never auto-publishes or sends messages.
 
 Before public launch, confirm transactional email/SMS delivery to ordinary users, designate a moderator, review the legal/policy scope and test the complete posting and messaging flows. Keep preview and production configurations separate.

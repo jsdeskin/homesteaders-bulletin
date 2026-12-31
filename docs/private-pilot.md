@@ -1,0 +1,16 @@
+# Private real-listing pilot — release gates
+
+Use the existing development/common-ground preview, not production. No domain purchase is needed for a small group. Do not seed fake public ads. Begin with actual, eligible inventory from the owner and a small number of invited sellers; review each listing before approval. Test both sides of inquiry, not payment or fulfillment through the app.
+
+## AI
+- AI backend uses the Vercel AI SDK and the deployment's OIDC identity; no provider secret belongs in the browser or GitHub.
+- Listing assistant: typed/dictated notes, structured suggestions, explicit-source cross-checking of prices and quantities, missing-info questions, follow-up refinement and editable form. Seller adds own photo, confirms rules and submits for review. Replies are optional, seller-controlled, and only seller-entered notes plus a limited listing summary go to the model. No private conversation history, identities, checkout or automatic messaging.
+- Shared server-side quota: 4 calls per verified account per Pacific day and 100 project-wide. Limits are not a dollar budget. Provider may still impose rate or spend limits.
+- Configure an eligible low-cost structured-output model and enforced Gateway budget/credits on the preview only. The Vercel dashboard currently requires card verification to activate its included free credits. Do not buy credits or enable auto-reload without owner approval. Set BULLETIN_AI_MODEL, BULLETIN_AI_ENABLED=true and NEXT_PUBLIC_BULLETIN_AI_ENABLED=true only for the preview branch after credit activation. Real provider requests must be tested before claiming live AI works.
+- Use local mocked browser tests and model-output validation tests before switching flags; send harmless synthetic notes for provider smoke testing, never seed a fake listing.
+
+## Onboarding
+- The Supabase default mailer cannot send login links to external pilot participants. Configure a dedicated bulletin transactional sender, without adding testers to the Supabase team. A temporary dedicated email account with compatible SMTP credentials is possible for a small pilot without a purchased domain; do not use the owner's personal inbox or share credentials in chat. Enable custom email-code templates only after sender setup is verified, then test new and returning user.
+- Current Twilio Verify trial is restricted to preverified recipients (up to five; trial duration and availability are managed by Twilio). For an extremely small pilot, invite willing testers and authorize their numbers in Verify without granting admin access, or upgrade only with explicit owner approval. Each tester must personally verify possession. See https://www.twilio.com/docs/usage/trials/try-out-verify .
+- Test real external email, real SMS, public profile, photo upload, approved live inventory, buyer discoverability, save, message and reply, report, renewal, close and expiry. Use at least two independent accounts. Confirm private data and ownership boundaries. No live dummy posts or unauthorized invites.
+- Public launch still requires production deployment/migrations, reviewed nationwide listing policy and food rules, bot prevention and rate-limit review, provider billing/usage monitoring, and domain/transactional sender setup. Keep moderation, no-payment coordination model, dairy pause, and nationwide access unchanged.

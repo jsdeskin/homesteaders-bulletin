@@ -1,6 +1,7 @@
 // Local-only simulated account lifecycle. No email, SMS, hosted login or hosted listing writes.
 // Build with NEXT_PUBLIC_BULLETIN_ACCOUNTS_ENABLED=true NEXT_PUBLIC_SUPABASE_URL=https://bulletin-test.invalid
 // NEXT_PUBLIC_SUPABASE_ANON_KEY=local-mock-key, NEXT_PUBLIC_BULLETIN_EMAIL_CODE_ENABLED=false,
+// NEXT_PUBLIC_BULLETIN_AI_ENABLED=true for the optional UI-only AI response mocks.
 // BULLETIN_PUBLIC_FEED_ENABLED=false. Use PLAYWRIGHT_MODULE and CHROMIUM_PATH if needed.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -28,6 +29,16 @@ try{
     const tinyPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGNImJgERwzEcQAnEhUxr9Z0UwAAAABJRU5ErkJggg==','base64');
     await context.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url()),method=req.method();
+      if(url.origin===base&&url.pathname==='/api/seller-draft'){
+        assert.ok(req.headers().authorization.startsWith('Bearer '));
+        assert.equal(req.postDataJSON().notes,'Two 4-month-old lambs for sale, $150 each. Pickup in Entiat, WA 98822.');
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({allowed:true,reason:'',title:'Young lambs available',description:'Two 4-month-old lambs available.',category:'livestock',kind:'sale',species:'sheep',share_size:null,quantity:2,price_usd:150,price_unit:'each',city:'Entiat',state:'WA',postal_code:'98822',livestock_breed:null,livestock_age:'4-month-old',livestock_sex:null,livestock_purpose:null,food_kind:null,questions:[]})});
+      }
+      if(url.origin===base&&url.pathname==='/api/seller-reply'){
+        assert.ok(req.headers().authorization.startsWith('Bearer '));
+        assert.deepEqual(req.postDataJSON(),{thread:threadId,notes:'I can discuss Saturday morning pickup.'});
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({reply:'Thanks for reaching out! Saturday morning may work for pickup.'})});
+      }
       if(url.origin===base)return route.continue();
       if(url.origin!==backend){unexpected.push(url.origin);return route.abort();}
       const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS','Content-Type':'application/json'};
@@ -173,6 +184,18 @@ try{
     assert.equal(received.filter(r=>r.path==='/rest/v1/rpc/bulletin_moderation_queue').length,0);
     await page.goto(base+'/post');
     await page.getByRole('button',{name:'Submit for review'}).waitFor();
+    if(process.env.NEXT_PUBLIC_BULLETIN_AI_ENABLED==='true'){
+      await page.getByText('Help me write my listing',{exact:true}).click();
+      await page.getByLabel('Tell us what you are selling or looking for').fill('Two 4-month-old lambs for sale, $150 each. Pickup in Entiat, WA 98822.');
+      await page.getByRole('button',{name:'Generate AI draft',exact:true}).click();
+      await page.getByRole('heading',{name:'Review this suggestion'}).waitFor();
+      assert.equal(listings.length,1,'AI must never publish automatically');
+      await page.getByRole('button',{name:'Use draft and review'}).click();
+      assert.equal(await page.getByRole('combobox',{name:/Farm animal/}).inputValue(),'sheep');
+      assert.equal(await page.getByLabel('Quantity available',{exact:true}).inputValue(),'2');
+      assert.equal(await page.getByLabel('Price ($)',{exact:true}).inputValue(),'150');
+      await page.reload();await page.getByRole('button',{name:'Submit for review'}).waitFor();
+    }
     await page.getByRole('combobox',{name:/Category/}).selectOption('livestock');
     await page.getByRole('combobox',{name:/Farm animal/}).selectOption('pig');
     await page.getByLabel('Title',{exact:true}).fill('Mock feeder piglets');
@@ -259,6 +282,17 @@ try{
     await page.getByText('Mock neighbor asks about pickup.',{exact:true}).waitFor();
     await page.getByText('1 unread',{exact:true}).waitFor({state:'hidden'});
     assert.equal(thread.unread,0);
+    if(process.env.NEXT_PUBLIC_BULLETIN_AI_ENABLED==='true'){
+      await page.getByText('Help me reply with AI',{exact:true}).click();
+      await page.getByLabel('What would you like to tell the buyer?').fill('I can discuss Saturday morning pickup.');
+      await page.getByRole('button',{name:'Draft reply',exact:true}).click();
+      await page.getByText('Thanks for reaching out! Saturday morning may work for pickup.',{exact:true}).waitFor();
+      assert.equal(messages.length,1,'AI draft cannot send a message');
+      await page.getByRole('button',{name:'Use this reply'}).click();
+      assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),'Thanks for reaching out! Saturday morning may work for pickup.');
+      assert.equal(messages.length,1,'Applying the draft does not send it');
+      await page.getByRole('textbox',{name:'Message',exact:true}).fill('');
+    }
     await page.getByRole('button',{name:'When is pickup?',exact:true}).click();
     assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),'When is pickup?');
     assert.equal(messages.length,1,'Quick reply only drafts; it must not send automatically');

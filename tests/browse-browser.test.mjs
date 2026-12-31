@@ -77,12 +77,16 @@ try{
     await notes.fill('I have six 8-week-old Idaho Pasture Pig piglets in Entiat, $150 each. Feeder pigs.');
     await page.getByRole('button',{name:'Create draft on device'}).click();
     await page.getByRole('heading',{name:'Review this suggestion'}).waitFor();
+    await page.getByLabel('Add any missing details').fill('State: WA. ZIP: 98822.');
+    await page.getByRole('button',{name:'Update draft',exact:true}).click();
+    await page.getByRole('heading',{name:'Review this suggestion'}).waitFor();
     await page.getByRole('button',{name:'Use draft and review'}).click();
     assert.equal(await page.getByRole('combobox',{name:/Category/}).inputValue(),'livestock');
     assert.equal(await page.getByRole('combobox',{name:/Farm animal/}).inputValue(),'pig');
     assert.equal(await page.getByLabel('Breed',{exact:true}).inputValue(),'Idaho Pasture Pig');
     assert.equal(await page.getByLabel('Quantity available',{exact:true}).inputValue(),'6');
     assert.equal(await page.getByLabel('Price ($)',{exact:true}).inputValue(),'150');
+    assert.equal(await page.getByLabel('ZIP code',{exact:true}).inputValue(),'98822');
     await notes.fill('Goldendoodle puppies for sale for $300 each.');
     await page.getByRole('button',{name:'Create draft on device'}).click();
     assert.equal(await page.getByRole('heading',{name:'Review this suggestion'}).count(),0);

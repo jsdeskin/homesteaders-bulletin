@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {useBulletinAccount} from "@/lib/use-bulletin-account";
+import {SellerReplyAssistant} from "@/components/SellerReplyAssistant";
 type Thread={id:string;listing_id:string;listing_title:string;buyer_id:string;seller_id:string;unread:number;muted:boolean;blocked_by_me?:boolean;messaging_unavailable?:boolean;last_activity:string};
 type Message={id:string;sender_id:string;body:string;created_at:string};
 type Saved={listing_id:string;item:{title:string;city:string;category:string}|null};
@@ -130,6 +131,7 @@ export function MessagesPanel(){
         </div>
         {thread.messaging_unavailable?<p className="rounded-xl bg-panel p-3 text-sm" role="status">{thread.blocked_by_me?"You've blocked this person. Unblock them in Conversation safety to send messages.":"Messaging is unavailable for this conversation."}</p>:<form className="space-y-3" onSubmit={async e=>{e.preventDefault();setBusy(true);setStatus("");const {error}=await client.rpc("bulletin_send_message",{p_thread:thread.id,p_body:body.trim()});setBusy(false);if(error)setStatus(error.message);else{setDraft(old=>old.key===conversationKey?{key:conversationKey,body:""}:old);setRevision(n=>n+1);}}}>
           {!body.trim()&&<div className="flex flex-wrap gap-2" aria-label="Quick replies">{(params.get("intent")==="respond"&&initialThread===thread.id?["I may have what you’re looking for.","Are you still looking?","What is your pickup area?"]:["Is this still available?","When is pickup?","Thank you!"]).map(text=><button key={text} type="button" className="outline-btn !text-xs !px-3" onClick={()=>setDraft({key:conversationKey,body:text})}>{text}</button>)}</div>}
+          {thread.seller_id===uid&&process.env.NEXT_PUBLIC_BULLETIN_AI_ENABLED==="true"&&!body.trim()&&<SellerReplyAssistant key={conversationKey} thread={thread.id} onApply={reply=>setDraft({key:conversationKey,body:reply})}/>}
           <label className="field">Message<textarea value={body} maxLength={1500} onChange={e=>setDraft({key:conversationKey,body:e.target.value})} required placeholder="Ask about availability or pickup." /></label><button className="primary-btn w-full" disabled={busy||!body.trim()}>Send message</button><p className="fine-print">Arrange details directly. Never send financial credentials or unsolicited promotions.</p>
         </form>}
       </>}<p role="status" className="text-sm">{status}</p></section>
