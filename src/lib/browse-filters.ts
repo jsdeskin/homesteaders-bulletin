@@ -2,12 +2,13 @@ import {waZipCodes} from "./wa-zips";
 export type SearchParams=Record<string,string|string[]|undefined>;
 export const radii=[5,10,25,40] as const;
 export type Radius=typeof radii[number];
-export type BrowseFilters={query:string;city:string;zip:string;radius:Radius;kind:string;species:string;sort:"nearest"|"newest";page:number};
-export const defaultFilters:BrowseFilters={query:"",city:"",zip:"",radius:25,kind:"",species:"",sort:"newest",page:1};
+export type BrowseView="grid"|"list"|"map";
+export type BrowseFilters={view:BrowseView;query:string;city:string;zip:string;radius:Radius;kind:string;species:string;sort:"nearest"|"newest";page:number};
+export const defaultFilters:BrowseFilters={view:"grid",query:"",city:"",zip:"",radius:25,kind:"",species:"",sort:"newest",page:1};
 const one=(v:string|string[]|undefined,max:number)=>typeof v==="string"?v.trim().slice(0,max):"";
 export function parseBrowseFilters(p:SearchParams):BrowseFilters{
   const zip=one(p.zip,12),radius=Number(one(p.radius,3)),kind=one(p.kind,20),species=one(p.species,20),page=Number(one(p.page,4));
-  return {query:one(p.q,100),city:one(p.city,60),zip,
+  return {view:p.view==="list"||p.view==="map"?p.view:"grid",query:one(p.q,100),city:one(p.city,60),zip,
     radius:radii.includes(radius as Radius)?radius as Radius:25,
     kind:["sale","wanted","trade","free"].includes(kind)?kind:"",
     species:["cattle","pig","sheep","goat","chicken","duck","goose","turkey"].includes(species)?species:"",
@@ -20,6 +21,7 @@ export function browseUrl(path:string,f:BrowseFilters){
   if(f.query)p.set("q",f.query);if(f.city)p.set("city",f.city);
   if(f.zip){p.set("zip",f.zip);p.set("radius",String(f.radius));p.set("sort",f.sort);}
   if(f.kind)p.set("kind",f.kind);if(f.species)p.set("species",f.species);
+  if(f.view!=="grid")p.set("view",f.view);
   if(f.page>1)p.set("page",String(f.page));
   return path+(p.size?"?"+p.toString():"");
 }

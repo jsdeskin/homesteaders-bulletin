@@ -1,0 +1,66 @@
+// Local browser regression test, using a mock feed. Never creates hosted listings.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+const ssrOnly=process.env.BROWSER_TEST_SSR_ONLY==='true';
+const rows=[
+  {id:'11111111-0000-4000-8000-000000000001',title:'Wanted garden carrots',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
+  {id:'11111111-0000-4000-8000-000000000002',title:'Wanted seed potatoes',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
+  {id:'11111111-0000-4000-8000-000000000003',title:'Wanted farm eggs',city:'Wenatchee',postal_code:'98801',approximate_lat:47.4315,approximate_lng:-120.345,category:'eggs'}
+].map(r=>({...r,seller_id:'a0000000-0000-4000-8000-000000000000',description:'Local browser test only',kind:'wanted',state:'WA',quantity:1,price_usd:null,price_unit:null,species:null,share_size:null,processing_date:null,butcher_rate:null,butcher_flat_fee:null,butcher_fee_scope:null,need_by:'2027-01-05',photo_path:null,created_at:'2026-12-30T12:00:00Z',expires_at:'2027-01-06T08:00:00Z',grower:'Local test',payment_methods:[],distance_miles:null}));
+const received=[];
+const feed=createServer(async(req,res)=>{
+  if(req.url!=='/rest/v1/rpc/bulletin_search_feed'){res.writeHead(404);res.end('{}');return;}
+  let raw='';for await(const chunk of req)raw+=chunk;
+  const f=JSON.parse(raw);received.push(f);
+  const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_zip||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
+  res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(matched));
+});
+feed.listen(0,'127.0.0.1');await once(feed,'listening');
+const appPort=37881, base='http://127.0.0.1:'+appPort;
+const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(appPort)],{env:{...process.env,BULLETIN_PUBLIC_FEED_ENABLED:'true',NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:'+feed.address().port,NEXT_PUBLIC_SUPABASE_ANON_KEY:'local-test-key',NEXT_PUBLIC_BULLETIN_ACCOUNTS_ENABLED:'false'},stdio:['ignore','pipe','pipe']});
+let log='';app.stdout.on('data',d=>log+=d);app.stderr.on('data',d=>log+=d);
+let browser;
+try{
+  for(let i=0;i<20;i++){try{if((await fetch(base,{signal:AbortSignal.timeout(2000)})).ok)break;}catch{}await new Promise(r=>setTimeout(r,300));if(i===19)throw Error('App failed to start: '+log);}
+  const html=await (await fetch(base+'/?view=map')).text();
+  assert.ok(html.includes('2 listings near ZIP 98822')&&html.includes('Wanted farm eggs'),'Server rendered ZIP clusters and listing links');
+  const nearby=await (await fetch(base+'/?view=map&zip=98822&radius=5')).text();
+  assert.ok(nearby.includes('2 listings near ZIP 98822')&&!nearby.includes('Wanted farm eggs'),'Radius-filtered map');
+  assert.ok(received.some(f=>f.p_zip==='98822'&&f.p_radius===5&&f.p_sort==='nearest'));
+  console.log('Server-rendered map and ZIP filter checks passed.');
+  if(!ssrOnly){
+  const playwright=await import(process.env.PLAYWRIGHT_MODULE||'playwright');const chromium=playwright.chromium??playwright.default?.chromium;
+  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
+  for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+    const page=await browser.newPage({viewport});page.setDefaultTimeout(12000);
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base,{timeout:15000});
+    await page.getByRole('link',{name:/Wanted garden carrots/}).waitFor();
+    await page.getByRole('button',{name:'Map',exact:true}).click();
+    const map=page.getByRole('region',{name:'Approximate listing map'});
+    await map.waitFor();
+    assert.equal(await map.getByRole('button',{name:'2 listings near ZIP 98822'}).count(),1);
+    await map.getByRole('button',{name:'2 listings near ZIP 98822'}).click();
+    assert.equal(await map.getByRole('link',{name:/Wanted farm eggs/}).count(),0);
+    assert.equal(await map.getByRole('link',{name:/Wanted garden carrots/}).count(),1);
+    await map.getByRole('button',{name:'Show all'}).click();
+    await map.getByRole('link',{name:/Wanted farm eggs/}).waitFor();
+    await page.getByRole('textbox',{name:'Search ZIP code'}).fill('98822');
+    await page.getByRole('combobox',{name:'Within'}).selectOption('5');
+    await page.getByRole('button',{name:'Apply',exact:true}).click();
+    await page.waitForURL(/zip=98822.*radius=5.*view=map/);
+    await map.getByText('Search area',{exact:true}).waitFor();
+    assert.equal(await map.getByRole('link',{name:/Wanted farm eggs/}).count(),0);
+    await map.getByRole('button',{name:'Show Washington'}).click();
+    await map.getByText('Washington',{exact:true}).waitFor();
+    const width=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
+    assert.ok(width.body<=width.screen+2,JSON.stringify(width));
+    assert.deepEqual(errors,[]);
+    if(process.env.TEST_SCREENSHOT_DIR)await page.screenshot({path:process.env.TEST_SCREENSHOT_DIR+'/map-'+viewport.width+'.png',fullPage:true});
+    await page.close();
+  }
+  assert.ok(received.some(f=>f.p_zip==='98822'&&f.p_radius===5&&f.p_sort==='nearest'));
+  console.log('Mobile and desktop browsing, ZIP search, persistent map view, clusters and page width passed.');
+  }
+}finally{await browser?.close();app.kill();feed.close();}
