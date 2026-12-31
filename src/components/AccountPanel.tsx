@@ -5,7 +5,7 @@ import Link from "next/link";
 import {useBulletinAccount,type Profile} from "@/lib/use-bulletin-account";
 import {paymentMethods} from "@/lib/listing-draft";
 export function AccountPanel(){
-  const {client,user,profile,setProfile,loading,verified}=useBulletinAccount();
+  const {client,user,profile,setProfile,loading,authIssue,verified}=useBulletinAccount();
   const [phone,setPhone]=useState(""),[code,setCode]=useState(""),[sent,setSent]=useState(false);
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
   const [moderatorId,setModeratorId]=useState<string|null>(null);
@@ -19,7 +19,7 @@ export function AccountPanel(){
   async function run(operation:()=>Promise<void>){setBusy(true);setNotice("");try{await operation();}catch(e){setNotice(e instanceof Error?e.message:"Please try again.");}finally{setBusy(false);}}
   if(!client)return <div className="calculator-panel"><h2 className="text-xl font-bold text-green-d">Account setup</h2><p className="mt-2 text-muted">This development preview is not connected to an account database. Explore the posting form while secure verification is being configured.</p><Link href="/post" className="primary-btn mt-5">Explore posting</Link></div>;
   if(loading)return <p role="status">Checking your account…</p>;
-  if(!user)return <EmailSignIn client={client}/>;
+  if(!user)return <EmailSignIn client={client} authIssue={authIssue}/>;
   return <div className="space-y-4">
     <section className="calculator-panel"><h2 className="text-xl font-bold text-green-d">Account verification</h2><p className="mt-3 text-sm">Email: {user.email_confirmed_at?"Verified":"Not verified"}</p><p className="text-sm">Phone: {user.phone_confirmed_at?"Verified":"Not verified"}</p>
     {!user.phone_confirmed_at&&<form className="mt-4 space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{const normalized=phone.replace(/[\s()-]/g,"");if(!/^\+1\d{10}$/.test(normalized))throw new Error("Enter a US number starting with +1.");const {error}=await client.auth.updateUser({phone:normalized});if(error)throw error;setPhone(normalized);setSent(true);setNotice("Check your phone for a verification code.");});}}><label className="field">Mobile number<input type="tel" autoComplete="tel" placeholder="+15095550123" value={phone} onChange={e=>{setPhone(e.target.value);setSent(false);}} required/></label><button className="outline-btn" disabled={busy}>Send code</button></form>}
@@ -31,7 +31,7 @@ export function AccountPanel(){
 }
 /** Link mode is compatible with default SMTP; enable codes only with matching mail templates. */
 const emailCodeEnabled=process.env.NEXT_PUBLIC_BULLETIN_EMAIL_CODE_ENABLED==="true";
-function EmailSignIn({client}:{client:SupabaseClient}){
+function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}){
   const [email,setEmail]=useState(""),[sentTo,setSentTo]=useState(""),[code,setCode]=useState("");
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[resendAt,setResendAt]=useState(0),[clock,setClock]=useState(0);
   useEffect(()=>{
@@ -60,6 +60,7 @@ function EmailSignIn({client}:{client:SupabaseClient}){
   }
   return <section className="calculator-panel space-y-4">
     <h2 className="text-xl font-bold text-green-d">{sentTo?(emailCodeEnabled?"Enter your email code":"Check your email"):"Sign in or create an account"}</h2>
+    {!sentTo&&authIssue&&<p role="alert" className="rounded-xl border border-gold p-3 text-sm">{authIssue}</p>}
     {!sentTo?<form className="space-y-4" onSubmit={e=>{e.preventDefault();void sendCode(email);}}>
       <p className="text-muted">Browse without an account. Verify your email and phone before posting.</p>
       <label className="field">Email address<input type="email" autoComplete="email" autoCapitalize="none" value={email} onChange={e=>setEmail(e.target.value)} required/></label>
