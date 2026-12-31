@@ -7,7 +7,7 @@ const ssrOnly=process.env.BROWSER_TEST_SSR_ONLY==='true';
 const rows=[
   {id:'11111111-0000-4000-8000-000000000001',title:'Wanted garden carrots',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
   {id:'11111111-0000-4000-8000-000000000002',title:'Wanted seed potatoes',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
-  {id:'11111111-0000-4000-8000-000000000003',title:'Wanted farm eggs',city:'Wenatchee',postal_code:'98801',approximate_lat:47.4315,approximate_lng:-120.345,category:'eggs'}
+  {id:'11111111-0000-4000-8000-000000000003',title:'Wanted farm eggs',city:'Wenatchee',postal_code:'98801',approximate_lat:47.4315,approximate_lng:-120.345,category:'eggs',production_traits:['pasture_raised']}
 ].map(r=>({...r,seller_id:r.category==='eggs'?'b0000000-0000-4000-8000-000000000000':'a0000000-0000-4000-8000-000000000000',description:'Local browser test only',kind:'wanted',state:'WA',quantity:1,price_usd:null,price_unit:null,species:null,share_size:null,processing_date:null,butcher_rate:null,butcher_flat_fee:null,butcher_fee_scope:null,need_by:'2027-01-05',photo_path:null,created_at:'2026-12-30T12:00:00Z',expires_at:'2027-01-06T08:00:00Z',grower:'Local test',payment_methods:[],distance_miles:null}));
 const received=[];
 const feed=createServer(async(req,res)=>{
@@ -21,10 +21,10 @@ const feed=createServer(async(req,res)=>{
     res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(rows.filter(r=>!seller||r.seller_id===seller)));return;
   }
   if(url.pathname==='/rest/v1/bulletin_zip_centroids'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify([{latitude:47.9791,longitude:-120.6233}]));return;}
-  if(url.pathname!=='/rest/v1/rpc/bulletin_search_feed_v2'){res.writeHead(404);res.end('{}');return;}
+  if(url.pathname!=='/rest/v1/rpc/bulletin_search_feed_v3'){res.writeHead(404);res.end('{}');return;}
   let raw='';for await(const chunk of req)raw+=chunk;
   const f=JSON.parse(raw);received.push(f);
-  const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_state||r.state===f.p_state)&&(!f.p_zip||f.p_radius===0||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
+  const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_kind||r.kind===f.p_kind)&&(!f.p_traits||f.p_traits.every(t=>(r.production_traits??[]).includes(t)))&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_state||r.state===f.p_state)&&(!f.p_zip||f.p_radius===0||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(matched));
 });
 feed.listen(0,'127.0.0.1');await once(feed,'listening');
@@ -107,7 +107,14 @@ try{
     // No actual upload, auth, listing creation or publication takes place.
     let size=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
     assert.ok(size.body<=size.screen+2,JSON.stringify(size));
-    await page.goto(base+'/meat-shares/calculator');
+    await page.goto(base);
+    await page.getByRole('link',{name:'Meat Shares',exact:true}).waitFor();
+    assert.equal(await page.getByText('Meat share calculator',{exact:true}).count(),0);
+    await page.getByRole('link',{name:'Meat Shares',exact:true}).click();
+    await page.waitForURL(/\/c\/meat/);
+    await page.locator('#share-calculator > summary').click();
+    assert.ok(await page.getByRole('heading',{name:'Meat share calculator'}).isVisible());
+    assert.ok(await page.getByRole('heading',{name:'Meat Shares',exact:true}).isVisible());
     await page.getByRole('button',{name:'Try an example'}).click();
     await page.getByText('$571.00',{exact:true}).waitFor();
     assert.ok(await page.getByText('$450.00',{exact:true}).isVisible());
@@ -119,6 +126,18 @@ try{
     size=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
     assert.ok(size.body<=size.screen+2,JSON.stringify(size));
     assert.deepEqual(errors,[]);
+    await page.goto(base+'/c/eggs');
+    await page.getByRole('button',{name:'≡ Filter'}).click();
+    await page.getByLabel('Pasture-raised',{exact:true}).check();
+    await page.getByRole('button',{name:'Apply filters'}).click();
+    await page.waitForURL(/traits=pasture_raised/);
+    await page.getByRole('link',{name:/Wanted farm eggs/}).waitFor();
+    await page.getByRole('link',{name:'Wanted / ISO',exact:true}).click();
+    await page.waitForURL(/kind=wanted/);
+    await page.getByRole('link',{name:'+ Post a request',exact:true}).click();
+    await page.waitForURL(/\/post\?kind=wanted/);
+    assert.equal(await page.getByRole('button',{name:'Wanted / ISO',exact:true}).getAttribute('aria-pressed'),'true');
+    assert.equal(await page.getByRole('combobox',{name:'Category',exact:true}).inputValue(),'eggs');
     await page.close();
   }
   assert.ok(received.some(f=>f.p_zip==='98822'&&f.p_radius===5&&f.p_sort==='nearest'));

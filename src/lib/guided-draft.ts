@@ -1,12 +1,13 @@
+import {regionOptions,isRegion,validPostalCode} from "./regions.ts";
 /** A conservative on-device draft helper. No model or external API is called. */
 export type Suggestion={
   allowed:boolean;reason:string;title:string|null;description:string|null;category:string|null;kind:string|null;
   species:string|null;share_size:string|null;quantity:number|null;price_usd:number|null;price_unit:string|null;
-  city:string|null;postal_code:string|null;livestock_breed:string|null;livestock_age:string|null;livestock_sex:string|null;livestock_purpose:string|null;questions:string[];
+  city:string|null;state:string|null;postal_code:string|null;livestock_breed:string|null;livestock_age:string|null;livestock_sex:string|null;livestock_purpose:string|null;questions:string[];
 };
 export const restrictedDraftText=/raw[\s_-]*(?:(?:goat|cow|sheep|ewe)[\s_-]*)?milk|unpasteuri[sz]ed|already[\s-]+(?:butchered|slaughtered)|packaged[\s-]+meat|processed[\s-]+meat|venison|wild[\s-]+game|\b(deer|elk|puppy|puppies|kitten|kittens|dogs?|cats?|goldendoodles?|labradoodles?|frenchies|chihuahuas?|pomeranians?|yorkies|shih[\s-]+tzu|steaks?|ribeye|sirloin|roasts?|ribs?|chops?|ground\s+beef|ground\s+pork|brisket|bacon|filet)\b/i;
 export const privateDraftText=/https?:\/\/|www\.|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\+?1?[\s.-]?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}|\b\d{1,6}\s+[a-z][a-z .'-]{0,50}\s(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|court|ct|boulevard|blvd)\b/i;
-const blank:Suggestion={allowed:true,reason:"",title:null,description:null,category:null,kind:null,species:null,share_size:null,quantity:null,price_usd:null,price_unit:null,city:null,postal_code:null,livestock_breed:null,livestock_age:null,livestock_sex:null,livestock_purpose:null,questions:[]};
+const blank:Suggestion={allowed:true,reason:"",title:null,description:null,category:null,kind:null,species:null,share_size:null,quantity:null,price_usd:null,price_unit:null,city:null,state:null,postal_code:null,livestock_breed:null,livestock_age:null,livestock_sex:null,livestock_purpose:null,questions:[]};
 const words:Record<string,number>={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};
 const animals:Record<string,RegExp>={cattle:/\b(cows?|cattle|calf|calves|heifers?|steers?|bulls?|beef)\b/i,pig:/\b(pigs?|piglets?|hogs?|sows?|gilts?|barrows?|boars?|pork)\b/i,sheep:/\b(sheep|lambs?|ewes?|rams?)\b/i,goat:/\b(goats?|kids|doelings?|bucklings?|does|bucks)\b/i,chicken:/\b(chickens?|chicks?|hens?|pullets?|roosters?|cockerels?)\b/i,duck:/\b(ducks?|ducklings?)\b/i,goose:/\b(geese|goose|goslings?)\b/i,turkey:/\b(turkeys?|poults)\b/i};
 const names:Record<string,string>={cattle:"Cattle",pig:"Pigs",sheep:"Sheep",goat:"Goats",chicken:"Chickens",duck:"Ducks",goose:"Geese",turkey:"Turkeys",produce:"Produce",eggs:"Eggs",honey:"Honey",baked:"Baked goods",soap:"Soap & body",feed:"Feed & supplies",dairy:"Dairy"};
@@ -32,7 +33,7 @@ export function guidedDraft(input:string):Suggestion{
   const matched=products.filter(([,regex])=>regex.test(notes)).map(([key])=>key);
   result.category=share&&species?"meat":species&&!matched.length?"livestock":!species?unique(matched):matched.length===1&&matched[0]==="eggs"?"eggs":null;
   if(result.category==="livestock"||result.category==="meat")result.species=species;
-  result.kind=/\b(?:iso|in search of|looking for|wanted|seeking)\b/i.test(notes)?"wanted":/\b(?:free|give away|no charge)\b/i.test(notes)?"free":/\b(?:trade|swap)\b/i.test(notes)?"trade":/\$\s*\d|\b(?:selling|for sale|available)\b/i.test(notes)?"sale":null;
+  result.kind=/\b(?:iso|in search of|looking for|wanted|seeking)\b/i.test(notes)?"wanted":/(?<![\w-])free(?![\w-]|\s+range)|\b(?:give away|no charge)\b/i.test(notes)?"free":/\b(?:trade|swap)\b/i.test(notes)?"trade":/\$\s*\d|\b(?:selling|for sale|available)\b/i.test(notes)?"sale":null;
   if(result.category==="meat"){
     result.share_size=unique(["whole","half","quarter"].filter(v=>new RegExp("\\b"+v+"\\b","i").test(notes)));
     if(result.share_size==="quarter"&&result.species!=="cattle")result.share_size=null;
@@ -47,7 +48,12 @@ export function guidedDraft(input:string):Suggestion{
     else result.price_unit=/\b(?:each|apiece|per head)\b/i.test(notes)?"each":/\bper dozen\b|\/\s*doz/i.test(notes)?"dozen":/\bper lb\b|\bper pound\b|\/\s*lb/i.test(notes)?"lb":/\bper bale\b|\/\s*bale/i.test(notes)?"bale":/\bper jar\b|\/\s*jar/i.test(notes)?"jar":null;
   }
   result.city=notes.match(/\b(?:city\s*[:=]\s*|pickup in\s+|in\s+)([A-Z][A-Za-z'-]+(?: [A-Z][A-Za-z'-]+){0,2})(?=[,.;]|\s*\$|\s*$)/)?.[1]??null;
-  result.postal_code=notes.match(/\b(?:ZIP|postal code)\s*[:=]?\s*(\d{5})\b/i)?.[1]??null;
+  const explicitState=notes.match(/\bstate\s*[:=]\s*([A-Z]{2})(?=\b)/i)?.[1]?.toUpperCase();
+  const locationTail=result.city?notes.slice((notes.indexOf(result.city)+result.city.length)).match(/^,\s*([A-Z]{2})(?=\b)/)?.[1]:null;
+  const namedState=result.city?regionOptions.find(([,region])=>notes.slice(notes.indexOf(result.city!)+result.city!.length).toLowerCase().startsWith(", "+region.name.toLowerCase())&&new RegExp("^,\\s*"+region.name+"(?=\\b)","i").test(notes.slice(notes.indexOf(result.city!)+result.city!.length)))?.[0]:null;
+  result.state=explicitState&&isRegion(explicitState)?explicitState:locationTail&&isRegion(locationTail)?locationTail:namedState??null;
+  const zip=notes.match(/\b(?:ZIP|postal code)\s*[:=]?\s*(\d{5})\b/i)?.[1]??(result.city&&result.state?notes.slice(notes.indexOf(result.city)+result.city.length).match(/^,\s*[A-Za-z. ]+?\s+(\d{5})(?=\b)/)?.[1]:null);
+  result.postal_code=zip&&validPostalCode(zip)?zip:null;
   if(result.category==="livestock"){
     result.livestock_age=notes.match(/\b\d+(?:\.\d+)?[ -]*(?:days?|weeks?|months?|years?)[ -]+old\b/i)?.[0]??null;
     const breeds=[...notes.matchAll(/\b(Idaho Pasture Pig|IPP|KuneKune|American Guinea Hog|AGH|Hereford|Angus|Jersey|Suffolk|Dorper|Katahdin|Nubian|Nigerian Dwarf|Berkshire|Hampshire|Rhode Island Red|Silkie)\b/gi)].map(m=>m[0]);
@@ -63,7 +69,7 @@ export function guidedDraft(input:string):Suggestion{
   if(!result.kind)result.questions.push("Is this for sale, wanted, free or trade?");
   if(result.quantity===null)result.questions.push("How many are available or needed?");
   if(result.kind==="sale"&&(result.price_usd===null||result.price_unit===null))result.questions.push("Confirm the price and unit.");
-  if(!result.city||!result.postal_code)result.questions.push("Confirm the pickup city, state and ZIP.");
+  if(!result.city||!result.state||!result.postal_code)result.questions.push("Confirm the pickup city, state and ZIP.");
   if(result.category==="meat")result.questions.push("Confirm the share size, pre-slaughter arrangement and future processing date.");
   if(result.kind==="wanted")result.questions.push("Choose a need-by date.");
   return result;

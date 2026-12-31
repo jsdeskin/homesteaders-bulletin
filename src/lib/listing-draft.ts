@@ -1,3 +1,4 @@
+import {allowedTraits,type Trait} from "./listing-traits";
 import {categories} from "./data";
 import {effectiveZone,isRegion,localDay,validPostalCode} from "./regions";
 
@@ -14,10 +15,11 @@ export type Draft = {
   kind:Kind; category:string; title:string; description:string; city:string; state:string; time_zone:string; postal_code:string; quantity:string;
   price_usd:string; price_unit:Unit; species:Species; share_size:"whole"|"half"|"quarter"; processing_date:string;
   livestock_breed:string; livestock_age:string; livestock_sex:""|keyof typeof livestockSexLabels; livestock_purpose:""|keyof typeof livestockPurposeLabels;
+  production_traits:Trait[];
   butcher_rate:string; butcher_flat_fee:string; butcher_fee_scope:"animal"|"share"; need_by:string;
   lawful_attestation:boolean; own_flock_farm_pickup:boolean; pasteurized_dairy:boolean; pre_slaughter_share:boolean;
 };
-export const initialDraft:Draft={kind:"sale",category:"produce",title:"",description:"",city:"",state:"",time_zone:"",postal_code:"",quantity:"1",price_usd:"",price_unit:"each",species:"cattle",share_size:"whole",processing_date:"",livestock_breed:"",livestock_age:"",livestock_sex:"",livestock_purpose:"",butcher_rate:"",butcher_flat_fee:"",butcher_fee_scope:"share",need_by:"",lawful_attestation:false,own_flock_farm_pickup:false,pasteurized_dairy:false,pre_slaughter_share:false};
+export const initialDraft:Draft={kind:"sale",category:"produce",title:"",description:"",city:"",state:"",time_zone:"",postal_code:"",quantity:"1",price_usd:"",price_unit:"each",species:"cattle",share_size:"whole",processing_date:"",livestock_breed:"",livestock_age:"",livestock_sex:"",livestock_purpose:"",production_traits:[],butcher_rate:"",butcher_flat_fee:"",butcher_fee_scope:"share",need_by:"",lawful_attestation:false,own_flock_farm_pickup:false,pasteurized_dairy:false,pre_slaughter_share:false};
 export function pacificDay(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
 }
@@ -44,6 +46,7 @@ export function validDraft(d:Draft,photo:boolean,today=localDay(effectiveZone(d.
   if(/raw[\s_-]*(?:(?:goat|cow|sheep|ewe)[\s_-]*)?milk|already[\s-]+(?:slaughtered|butchered)|packaged[\s-]+meat|processed[\s-]+meat|\b(?:poultry|chickens?|ducks?|geese|turkeys?)[\s-]+shares?\b|\b(goldendoodles?|labradoodles?|frenchies|chihuahuas?|pomeranians?|yorkies|shih[\s-]+tzu|steaks?|ribeye|sirloin|ground[\s]+(?:beef|pork)|pork[\s]+chops?|beef[\s]+brisket)\b/i.test(content)) return "Restricted products cannot be listed under any category.";
   if(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\b\d{3}[ .()-]*\d{3}[ .-]*\d{4}\b/i.test(content+" "+d.city))return "Keep phone numbers and email addresses out of public listings. Coordinate privately.";
   if(d.category==="livestock"&&(d.livestock_breed.length>80||d.livestock_age.length>60))return "Keep optional breed and age details brief.";
+  if(d.production_traits.some(t=>!allowedTraits(d.category,d.species).includes(t)))return "Select only applicable production details.";
   if(!d.lawful_attestation) return "Please confirm the listing rules.";
   return null;
 }
@@ -56,6 +59,7 @@ export function listingPayload(d:Draft,id:string,seller_id:string,photo_path:str
     butcher_flat_fee:meat&&sale&&d.butcher_flat_fee!==""?Number(d.butcher_flat_fee):null,
     butcher_fee_scope:meat&&sale&&d.butcher_flat_fee!==""?d.butcher_fee_scope:null,need_by:wanted?d.need_by:null,
     livestock_breed:d.category==="livestock"?d.livestock_breed.trim()||null:null,livestock_age:d.category==="livestock"?d.livestock_age.trim()||null:null,livestock_sex:d.category==="livestock"?d.livestock_sex||null:null,livestock_purpose:d.category==="livestock"?d.livestock_purpose||null:null,
+    production_traits:[...new Set(d.production_traits)].filter(t=>allowedTraits(d.category,d.species).includes(t)),
     photo_path,lawful_attestation:d.lawful_attestation,own_flock_farm_pickup:!wanted&&d.category==="eggs"&&d.own_flock_farm_pickup,
     pasteurized_dairy:!wanted&&d.category==="dairy"&&d.pasteurized_dairy,pre_slaughter_share:meat&&sale&&d.pre_slaughter_share};
 }

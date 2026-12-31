@@ -3,10 +3,11 @@ import {useEffect,useState} from "react";
 import Link from "next/link";
 import {useBulletinAccount} from "@/lib/use-bulletin-account";
 import {kindLabels,speciesLabels,unitLabels,livestockSexLabels,livestockPurposeLabels,type Kind,type Species,type Unit} from "@/lib/listing-draft";
+import {traitLabels,isTrait} from "@/lib/listing-traits";
 import {categories} from "@/lib/data";
 import {actionLabels,type AccountAction} from "./AccountNotices";
 
-type QueueItem={id:string;content_revision:string;kind:Kind;category:string;title:string;description:string;city:string;state:string;time_zone:string;quantity:number;price_usd:number|null;price_unit:Unit|null;species:Species|null;share_size:string|null;processing_date:string|null;livestock_breed:string|null;livestock_age:string|null;livestock_sex:keyof typeof livestockSexLabels|null;livestock_purpose:keyof typeof livestockPurposeLabels|null;butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;status:string;photo_path:string|null;created_at:string;expires_at:string;lawful_attestation:boolean;own_flock_farm_pickup:boolean;pasteurized_dairy:boolean;pre_slaughter_share:boolean;display_name:string;reports:{reason:string;note:string;created_at:string}[]};
+type QueueItem={id:string;content_revision:string;kind:Kind;category:string;title:string;description:string;city:string;state:string;time_zone:string;quantity:number;price_usd:number|null;price_unit:Unit|null;species:Species|null;share_size:string|null;processing_date:string|null;livestock_breed:string|null;livestock_age:string|null;livestock_sex:keyof typeof livestockSexLabels|null;livestock_purpose:keyof typeof livestockPurposeLabels|null;production_traits?:string[];butcher_rate:number|null;butcher_flat_fee:number|null;butcher_fee_scope:string|null;need_by:string|null;status:string;photo_path:string|null;created_at:string;expires_at:string;lawful_attestation:boolean;own_flock_farm_pickup:boolean;pasteurized_dairy:boolean;pre_slaughter_share:boolean;display_name:string;reports:{reason:string;note:string;created_at:string}[]};
 type HistoryItem={id:string;title:string|null;action:string;reason:string;before_status:string;after_status:string;created_at:string};
 type Appeal={id:string;action:AccountAction;reason:string;created_at:string;ends_at:string|null;appeal:string;appealed_at:string;display_name:string|null};
 type Filter="pending"|"reported"|"history"|"appeals";
@@ -117,6 +118,7 @@ function ReviewCard({item,photo,busy,onReview,onAccountAction}:{item:QueueItem;p
       {item.butcher_rate!==null&&<span>Separate butcher rate: {dollars(item.butcher_rate)} / lb</span>}
       {item.butcher_flat_fee!==null&&<span>Separate flat fee: {dollars(item.butcher_flat_fee)} per {item.butcher_fee_scope}</span>}
     </div>
+    {!!item.production_traits?.filter(isTrait).length&&<p className="text-sm">Production details: {item.production_traits.filter(isTrait).map(t=>traitLabels[t]).join(", ")} (self-reported)</p>}
     <p className="fine-print">Seller attestations: {item.lawful_attestation?"listing rules confirmed":"not confirmed"}{item.own_flock_farm_pickup?", own-flock farm pickup":""}{item.pasteurized_dairy?", pasteurized dairy":""}{item.pre_slaughter_share?", pre-slaughter share":""}.</p>
     {!!item.reports.length&&<section className="rounded-xl border border-stone-300 p-3"><h3 className="font-bold">{item.reports.length} unresolved report{item.reports.length===1?"":"s"}</h3>{item.reports.map((r,i)=><div className="mt-2 text-sm break-words" key={i}><b>{r.reason}</b> · {dateTime(r.created_at)}<p className="whitespace-pre-wrap">{r.note}</p></div>)}</section>}
     <label className="field">Review note<textarea maxLength={500} rows={2} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Required for rejection, removal, or dismissal"/></label>

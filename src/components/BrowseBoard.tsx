@@ -5,18 +5,20 @@ import Image from "next/image";
 import Link from "next/link";
 import {ListingAreaMap} from "./ListingAreaMap";
 import {ListingCard} from "./ListingCard";
+import {EmbeddedMeatCalculator} from "./MeatCalculator";
 import {categories,categoryLabel} from "@/lib/data";
 import {regionOptions} from "@/lib/regions";
-import {speciesLabels} from "@/lib/listing-draft";
+import {allTraits,allowedTraits,traitLabels} from "@/lib/listing-traits";
+import {speciesLabels,livestockPurposeLabels} from "@/lib/listing-draft";
 import type {PublicFeed} from "@/lib/public-feed";
 import {browseUrl,defaultFilters,radii,validSearchZip,type BrowseFilters,type BrowseView,type Radius} from "@/lib/browse-filters";
 
 function SearchIcon(){return <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>;}
 export function BrowseBoard({feed,category,filters}:{feed:PublicFeed;category?:string;filters:BrowseFilters}){
   const router=useRouter(),[pending,startTransition]=useTransition();
-  const [draft,setDraft]=useState(filters),[notice,setNotice]=useState(""),[filtersOpen,setFiltersOpen]=useState(!!(filters.city||filters.state||filters.kind||filters.species)),[view,setView]=useState<BrowseView>(filters.view);
+  const [draft,setDraft]=useState(filters),[notice,setNotice]=useState(""),[filtersOpen,setFiltersOpen]=useState(!!(filters.city||filters.state||filters.kind||filters.species||filters.traits.length||filters.share||filters.purpose)),[view,setView]=useState<BrowseView>(filters.view);
   const path=category?"/c/"+category:"/";
-  const hasFilters=!!(filters.query||filters.city||filters.state||filters.zip||filters.kind||filters.species);
+  const hasFilters=!!(filters.query||filters.city||filters.state||filters.zip||filters.kind||filters.species||filters.traits.length||filters.share||filters.purpose);
   function change<K extends keyof BrowseFilters>(key:K,value:BrowseFilters[K]){setDraft(old=>({...old,[key]:value}));setNotice("");}
   function apply(next:BrowseFilters=draft){
     const zip=next.zip.trim();if(!validSearchZip(zip)){setNotice("Enter a five-digit US ZIP code.");return;}
@@ -25,6 +27,15 @@ export function BrowseBoard({feed,category,filters}:{feed:PublicFeed;category?:s
     startTransition(()=>router.push(browseUrl(path,applied),{scroll:false}));
   }
   const items=feed.items;
+  const traits=category?allowedTraits(category,draft.species):allTraits;
+  const requestParams=new URLSearchParams({kind:"wanted"});
+  if(category)requestParams.set("category",category);
+  if(filters.city)requestParams.set("city",filters.city);
+  if(filters.state)requestParams.set("state",filters.state);
+  if(filters.zip&&validSearchZip(filters.zip))requestParams.set("zip",filters.zip);
+  if(filters.species)requestParams.set("species",filters.species);
+  const requestHref="/post?"+requestParams;
+  const postHref=category?"/post?category="+category:"/post";
   return <>
     {!category&&<div className="hidden md:block mb-5"><h1 className="page-title">Good things grow close to home.</h1><p className="page-description">Find fresh food, handmade goods, livestock and neighbors worth knowing.</p></div>}
     <form className="mb-6 space-y-2" onSubmit={e=>{e.preventDefault();apply();}} aria-label="Search the bulletin">
@@ -38,27 +49,35 @@ export function BrowseBoard({feed,category,filters}:{feed:PublicFeed;category?:s
       </div>
     </form>
     <section className="mb-7">
-      <div className="flex items-center justify-between gap-3 mb-3"><h2 className="text-[19px] sm:text-2xl font-extrabold text-green-d">Explore by category</h2>{category&&<Link href={browseUrl("/",{...filters,view,species:"",page:1})} className="text-sm font-bold text-green">All categories</Link>}</div>
+      <div className="flex items-center justify-between gap-3 mb-3"><h2 className="text-[19px] sm:text-2xl font-extrabold text-green-d">Explore by category</h2>{category&&<Link href={browseUrl("/",{...filters,view,species:"",traits:[],share:"",purpose:"",page:1})} className="text-sm font-bold text-green">All categories</Link>}</div>
       <div className="flex gap-2.5 overflow-x-auto pb-2 no-scrollbar lg:grid lg:grid-cols-9 lg:overflow-visible" aria-label="Categories">
-        {categories.map(c=><Link key={c.key} href={browseUrl("/c/"+c.key,{...filters,view,species:"",page:1})} aria-current={c.key===category?"page":undefined} className={"group w-[100px] shrink-0 overflow-hidden rounded-xl border bg-paper hover:shadow-card lg:w-auto "+(c.key===category?"category-selected":"border-line")}><div className="relative aspect-[4/3]"><Image src={c.img} alt="" fill sizes="(max-width: 1024px) 100px, 135px" className="object-cover"/></div><span className="block px-1 py-2 text-center text-xs sm:text-[13px] font-bold leading-tight">{c.label}</span></Link>)}
+        {categories.map(c=><Link key={c.key} href={browseUrl("/c/"+c.key,{...filters,view,species:"",traits:[],share:"",purpose:"",page:1})} aria-current={c.key===category?"page":undefined} className={"group w-[100px] shrink-0 overflow-hidden rounded-xl border bg-paper hover:shadow-card lg:w-auto "+(c.key===category?"category-selected":"border-line")}><div className="relative aspect-[4/3]"><Image src={c.img} alt="" fill sizes="(max-width: 1024px) 100px, 135px" className="object-cover"/></div><span className="block px-1 py-2 text-center text-xs sm:text-[13px] font-bold leading-tight">{c.label}</span></Link>)}
       </div>
     </section>
-    {category==="meat"&&<section className="mb-6 flex flex-wrap items-center gap-4 justify-between rounded-2xl bg-[#e7ede2] p-4 sm:p-5"><div><h2 className="text-lg font-extrabold text-green-d">Understand your meat share</h2><p className="text-sm text-muted mt-1">Compare live weight, hanging weight and estimated butcher costs.</p></div><Link href="/meat-shares/calculator" className="primary-btn">Estimate share cost →</Link></section>}
+    {category==="meat"&&<EmbeddedMeatCalculator/>}
     {category==="dairy"&&<p className="mb-5 text-sm text-muted">Permitted dairy products only. Raw milk is not allowed.</p>}
     <section aria-busy={pending}>
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><div><h2 className="text-xl sm:text-2xl font-extrabold text-green-d">{category?categoryLabel[category]+" listings":filters.zip&&filters.radius!==0&&validSearchZip(filters.zip)?"Fresh listings near you":"Fresh listings"}</h2>{filters.query&&<p className="text-sm text-muted">Search: {filters.query}</p>}</div><div className="flex gap-2"><button type="button" className="outline-btn" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(v=>!v)}>≡ Filter</button><div className="flex gap-1" role="group" aria-label="Listing view">{(["grid","list","map"] as const).map(mode=><button key={mode} type="button" aria-pressed={view===mode} className={(view===mode?"primary-btn":"outline-btn")+" !px-3"} onClick={()=>setView(mode)}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div></div></div>
+      <div className="flex flex-wrap items-center gap-2 mb-4" aria-label="Bulletin views">
+        <Link className={(filters.kind==="wanted"?"outline-btn":"primary-btn")+" !text-sm"} aria-current={filters.kind!=="wanted"?"page":undefined} href={browseUrl(path,{...filters,view,kind:"",page:1})}>All listings</Link>
+        <Link className={(filters.kind==="wanted"?"primary-btn":"outline-btn")+" !text-sm"} aria-current={filters.kind==="wanted"?"page":undefined} href={browseUrl(path,{...filters,view,kind:"wanted",page:1})}>Wanted / ISO</Link>
+        <Link href={requestHref} className="text-sm font-bold text-green-d ml-auto underline underline-offset-2">+ Post a request</Link>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><div><h2 className="text-xl sm:text-2xl font-extrabold text-green-d">{filters.kind==="wanted"?"Wanted requests":category?categoryLabel[category]+" listings":filters.zip&&filters.radius!==0&&validSearchZip(filters.zip)?"Fresh listings near you":"Fresh listings"}</h2>{filters.query&&<p className="text-sm text-muted">Search: {filters.query}</p>}</div><div className="flex gap-2"><button type="button" className="outline-btn" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(v=>!v)}>≡ Filter</button><div className="flex gap-1" role="group" aria-label="Listing view">{(["grid","list","map"] as const).map(mode=><button key={mode} type="button" aria-pressed={view===mode} className={(view===mode?"primary-btn":"outline-btn")+" !px-3"} onClick={()=>setView(mode)}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div></div></div>
       {filtersOpen&&<form className="mb-4 rounded-xl border border-line bg-paper p-4 space-y-3" onSubmit={e=>{e.preventDefault();apply();}}>
         <div className="form-grid"><label className="field">City (optional)<input placeholder="Enter city" maxLength={60} value={draft.city} onChange={e=>change("city",e.target.value)}/></label>
           <label className="field">State (optional)<select value={draft.state} onChange={e=>change("state",e.target.value)}><option value="">All states and territories</option>{regionOptions.map(([code,region])=><option key={code} value={code}>{region.name}</option>)}</select></label><label className="field">Listing type<select value={draft.kind} onChange={e=>change("kind",e.target.value)}><option value="">All types</option><option value="sale">For sale</option><option value="wanted">Wanted / ISO</option><option value="trade">Trade</option><option value="free">Free</option></select></label>
-          {(category==="livestock"||category==="meat")&&<label className="field">Animal<select value={draft.species} onChange={e=>change("species",e.target.value)}><option value="">All farm animals</option>{Object.entries(speciesLabels).filter(([key])=>category!=="meat"||["cattle","pig","sheep","goat"].includes(key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
+          {(category==="livestock"||category==="meat")&&<label className="field">Animal<select value={draft.species} onChange={e=>setDraft(old=>({...old,species:e.target.value,traits:category?old.traits.filter(t=>allowedTraits(category,e.target.value).includes(t)):old.traits,share:e.target.value&&e.target.value!=="cattle"&&old.share==="quarter"?"":old.share}))}><option value="">All farm animals</option>{Object.entries(speciesLabels).filter(([key])=>category!=="meat"||["cattle","pig","sheep","goat"].includes(key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
+          {(!category||category==="livestock")&&<label className="field">Livestock purpose<select value={draft.purpose} onChange={e=>change("purpose",e.target.value)}><option value="">Any purpose</option>{Object.entries(livestockPurposeLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
+          {(!category||category==="meat")&&<label className="field">Share size<select value={draft.share} onChange={e=>change("share",e.target.value)}><option value="">Any share size</option>{["whole","half","quarter"].filter(v=>v!=="quarter"||!draft.species||draft.species==="cattle").map(v=><option key={v} value={v}>{v[0].toUpperCase()+v.slice(1)}</option>)}</select></label>}
           <label className="field">Sort by<select value={draft.zip?draft.sort:"newest"} onChange={e=>change("sort",e.target.value as BrowseFilters["sort"])}><option value="newest">Newest first</option><option value="nearest" disabled={!draft.zip}>Nearest first</option></select></label></div>
+        {!!traits.length&&<fieldset><legend className="font-bold text-sm text-green-d mb-2">Production practices</legend><div className="flex flex-wrap gap-2">{traits.map(t=><label key={t} className="check-pill"><input type="checkbox" checked={draft.traits.includes(t)} onChange={e=>change("traits",e.target.checked?[...draft.traits,t]:draft.traits.filter(x=>x!==t))}/>{traitLabels[t]}</label>)}</div><p className="fine-print mt-2">Match all selected practices. Listing details are self-reported.</p></fieldset>}
         <div className="flex flex-wrap gap-2"><button className="primary-btn" disabled={pending}>Apply filters</button><button type="button" className="outline-btn" onClick={()=>{setDraft(defaultFilters);apply(defaultFilters);}}>Clear filters</button></div>
       </form>}
-      {view==="map"?<ListingAreaMap items={items} filters={filters} feedState={feed.state} origin={feed.origin}/>:items.length===0?<div className="empty-board"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#e7ede2] text-green"><SearchIcon/></div><h3>{feed.state==="setup"?"The board is getting ready":feed.state==="unavailable"?"Listings are temporarily unavailable":feed.state==="invalid_location"?"ZIP area not found":hasFilters?"No matching listings":"No listings yet"}</h3><p>{feed.state==="setup"?"Real listings will appear here when local sellers can publish.":feed.state==="unavailable"?"Please check back shortly.":feed.state==="invalid_location"?"Enter a five-digit US ZIP code.":hasFilters?"Try another ZIP, a wider radius, or clear your filters.":"Have something homegrown to share? Be the first when listing opens."}</p>{hasFilters?<button className="outline-btn" onClick={()=>{setDraft(defaultFilters);apply(defaultFilters);}}>Clear filters</button>:<Link className="primary-btn" href={category==="meat"?"/meat-shares/calculator":"/post"}>{category==="meat"?"Try the share calculator":"Post a listing"}</Link>}</div>:<div className={view==="grid"?"grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4":"space-y-3"}>
+      {view==="map"?<ListingAreaMap items={items} filters={filters} feedState={feed.state} origin={feed.origin}/>:items.length===0?<div className="empty-board"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#e7ede2] text-green"><SearchIcon/></div><h3>{feed.state==="setup"?"The board is getting ready":feed.state==="unavailable"?"Listings are temporarily unavailable":feed.state==="invalid_location"?"ZIP area not found":hasFilters?"No matching listings":"No listings yet"}</h3><p>{feed.state==="setup"?"Real listings will appear here when local sellers can publish.":feed.state==="unavailable"?"Please check back shortly.":feed.state==="invalid_location"?"Enter a five-digit US ZIP code.":hasFilters?"Try another ZIP, a wider radius, or clear your filters.":"Have something homegrown to share? Be the first when listing opens."}</p>{hasFilters?<button className="outline-btn" onClick={()=>{setDraft(defaultFilters);apply(defaultFilters);}}>Clear filters</button>:<Link className="primary-btn" href={filters.kind==="wanted"?requestHref:postHref}>{filters.kind==="wanted"?"Post a wanted request":"Post a listing"}</Link>}</div>:<div className={view==="grid"?"grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4":"space-y-3"}>
         {items.map(item=><ListingCard key={item.id} item={item} list={view==="list"}/>)}
       </div>}
       {(feed.hasMore||filters.page>1)&&<nav aria-label="Listing pages" className="mt-5 flex items-center justify-between gap-2">{filters.page>1?<Link className="outline-btn" href={browseUrl(path,{...filters,view,page:filters.page-1})}>← Previous</Link>:<span/>}<span className="text-sm text-muted">Page {filters.page}</span>{feed.hasMore?<Link className="outline-btn" href={browseUrl(path,{...filters,view,page:filters.page+1})}>Next →</Link>:<span/>}</nav>}
-      {!category&&<div className="mt-5 flex flex-wrap justify-between items-center gap-3 rounded-xl border border-line bg-paper p-4"><div><h3 className="font-extrabold text-green-d">Buying an animal share?</h3><p className="text-sm text-muted">Get familiar with weights and estimated costs before contacting a seller.</p></div><Link href="/meat-shares/calculator" className="outline-btn">Meat share calculator →</Link></div>}
+
     </section>
   </>;
 }

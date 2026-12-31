@@ -113,3 +113,17 @@ export function MeatCalculator({prefill}: {prefill?:CalculatorPrefill}={}) {
     </aside>
   </div>;
 }
+
+/** Keep listings visible until the buyer chooses to expand the embedded estimator. */
+export function EmbeddedMeatCalculator(){
+  return <details id="share-calculator" className="group mb-6 rounded-2xl border border-line bg-[#e7ede2] overflow-hidden scroll-mt-24">
+    <summary className="cursor-pointer list-none p-4 sm:p-5 flex items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+      <div className="min-w-0"><h2 className="text-lg font-extrabold text-green-d">Meat share calculator</h2><p className="text-sm text-muted mt-1">Estimate total cost, butcher fees and take-home weight.</p></div>
+      <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green text-white group-open:rotate-180"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6"/></svg></span>
+    </summary>
+    <div className="px-3 pb-4 sm:px-5 sm:pb-5">
+      <WeightExplainer/>
+      <MeatCalculator/>
+    </div>
+  </details>;
+}

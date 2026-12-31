@@ -1,56 +1,28 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# The Homesteaders’ Bulletin
 
-## Getting Started
+A responsive, mobile-first discovery and coordination bulletin for local agriculture. Buyers and sellers arrange their transactions directly; the Bulletin does not take orders, payments or commissions.
 
-First, run the development server:
+## Development
 
-```bash
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run lint
+npm run build
+node --test tests/meat-estimator.test.mjs tests/guided-draft.test.mjs tests/auth-callback.test.mjs
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. Supabase migrations are versioned in `supabase/migrations`. Use a separate test project for account, listing and messaging workflows. Set the application environment variables for that project, rather than using production user data. The public feed is empty without actual approved seller listings; static images are for categories only.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Product behavior
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Browse by category, city/state, ZIP and approximate distance across the United States. Washington is the initial focus for outreach, not a posting restriction.
+- Verified accounts can publish seller profiles and coordinate privately. Seller payment preferences are informational only.
+- Meat Shares lists eligible live-animal ownership shares. No individual meat cuts, raw milk, wild game or companion-animal ads.
+- The expandable meat-share estimator is on the Meat Shares category page, with a listing-specific calculator on eligible share detail pages. It provides estimates, not quotes or transactions.
+- Wanted/ISO requests have a need-by date; listings expire and can be renewed when eligible.
+- Seller-stated production practices are optional discovery filters, not certifications.
+- Moderation, reporting, rate limits and private conversation blocking support a cleaner bulletin.
+- The guided drafting helper can work without a paid AI service. Optional server AI and external notification delivery require separate configuration.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-
-## Development preview — Common Ground
-
-This branch has the first responsive browse and meat-share estimation milestone.
-Run `npm ci`, `npm run build`, `npm run lint`, and `node --test tests/meat-estimator.test.mjs`.
-
-The public feed intentionally starts empty. The legacy `listings` table and
-sample data are not used as public listings. The server-side
-`BULLETIN_PUBLIC_FEED_ENABLED` flag must remain unset until the dedicated
-`bulletin_public_feed` view, seller verification, uploaded photo storage,
-moderation, expiry and row-level access policies have been reviewed and
-implemented. Do not enable it against prototype data. No database migration or
-production setting change is included in this milestone.
-
-The meat-share calculator is an educational estimate. It does not save weights,
-issue a quote, or process payments. Account registration, seller posting,
-saved listings, and messaging are marked as pending; this preview is not a
-production marketplace.
-
-The Meat Shares tile temporarily reuses the existing live-farm-animal photo rather than the old cut-meat image. Final beef and mixed livestock category artwork will be supplied separately.
+Before public launch, confirm transactional email/SMS delivery to ordinary users, designate a moderator, review the legal/policy scope and test the complete posting and messaging flows. Keep preview and production configurations separate.

@@ -58,6 +58,7 @@ try{
       if(path==='/rest/v1/bulletin_messages'&&method==='GET'){assert.equal(url.searchParams.get('thread_id'),'eq.'+threadId);return reply([...messages].reverse().slice(0,Number(url.searchParams.get('limit')??101)));}
       if(path==='/rest/v1/rpc/bulletin_mark_thread_read'){assert.equal(body.p_thread,threadId);assert.equal(body.p_message,messages.at(-1).id);thread.unread=0;return reply(null);}
       if(path==='/rest/v1/rpc/bulletin_send_message'){assert.equal(body.p_thread,threadId);messages.push({id:randomUUID(),sender_id:id,body:body.p_body,created_at:new Date().toISOString()});thread.last_activity=messages.at(-1).created_at;return reply(null);}
+      if(path==='/rest/v1/rpc/bulletin_block_thread'){assert.equal(body.p_thread,threadId);thread.blocked_by_me=body.p_blocked;thread.messaging_unavailable=body.p_blocked;return reply(null);}
       if(path==='/rest/v1/rpc/bulletin_mute_thread'){assert.equal(body.p_thread,threadId);thread.muted=body.p_muted;return reply(null);}
       if(path==='/rest/v1/rpc/bulletin_my_account_actions')return reply([]);
       if(path==='/rest/v1/rpc/bulletin_is_moderator')return reply(moderator);
@@ -177,6 +178,8 @@ try{
     await page.getByLabel('Title',{exact:true}).fill('Mock feeder piglets');
     await page.getByLabel('Description',{exact:true}).fill('This private, simulated sale is never published.');
     await page.getByLabel('Breed',{exact:true}).fill('Idaho Pasture Pig');
+    await page.getByText('Production details (optional)',{exact:true}).click();
+    await page.getByLabel('Pasture-raised',{exact:true}).check();
     await page.getByLabel('Age',{exact:true}).fill('8 weeks');
     await page.getByLabel('Price ($)',{exact:true}).fill('150');
     await page.getByRole('textbox',{name:'City',exact:true}).fill('Entiat');
@@ -189,7 +192,7 @@ try{
     try{await page.getByRole('heading',{name:'Submitted for review'}).waitFor();}catch(e){console.log('SALE DEBUG',await page.locator('main').innerText(),received.map(r=>r.method+' '+r.path),unexpected);throw e;}
     assert.equal(photos.size,1);assert.equal(listings.length,2);
     const sale=listings[1],originalExpiry=sale.expires_at,originalPhoto=sale.photo_path,originalRevision=sale.content_revision;
-    assert.equal(sale.status,'pending');assert.ok(photos.has(originalPhoto));assert.equal(sale.livestock_breed,'Idaho Pasture Pig');
+    assert.equal(sale.status,'pending');assert.ok(photos.has(originalPhoto));assert.equal(sale.livestock_breed,'Idaho Pasture Pig');assert.deepEqual(sale.production_traits,['pasture_raised']);
     // Simulate an authorized reviewer UI; the actual DB permissions have separate tests.
     moderator=true;
     await page.goto(base+'/moderation');
@@ -246,6 +249,13 @@ try{
     await page.getByRole('button',{name:'Unmute',exact:true}).click();
     await page.getByRole('button',{name:'Mute',exact:true}).waitFor();
     assert.equal(thread.muted,false);
+    await page.getByText('Conversation safety',{exact:true}).click();
+    await page.getByRole('button',{name:'Block this person',exact:true}).click();
+    await page.getByText("You've blocked this person.",{exact:false}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Send message',exact:true}).count(),0);
+    await page.getByRole('button',{name:'Unblock this person',exact:true}).click();
+    await page.getByRole('button',{name:'Send message',exact:true}).waitFor();
+    assert.equal(thread.blocked_by_me,false);
     const width=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
     assert.ok(width.body<=width.screen+2,JSON.stringify(width));
     await page.goto(base+'/account');

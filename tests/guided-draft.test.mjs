@@ -37,3 +37,12 @@ test("missing or mixed facts are not invented",()=>{
   const prices=guidedDraft("Piglets available for $150 or $175 each");
   assert.equal(prices.price_usd,null);
 });
+
+test("explicit interstate location, leading zero ZIP, no state inferred from breed",()=>{
+  const out=guidedDraft("Six Idaho Pasture Pig piglets for sale, $150 each. Pickup in Boise, ID 83702.");
+  assert.ok(out.allowed);assert.equal(out.city,"Boise");assert.equal(out.state,"ID");assert.equal(out.postal_code,"83702");
+  const east=guidedDraft("Eggs available, $5 per dozen. Pickup in Boston, Massachusetts 02108.");
+  assert.equal(east.state,"MA");assert.equal(east.postal_code,"02108");
+  const unknown=guidedDraft("Soy-free Idaho Pasture Pig piglets for sale, $120 each.");
+  assert.equal(unknown.state,null);assert.equal(unknown.kind,"sale");
+});
