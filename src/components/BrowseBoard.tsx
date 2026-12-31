@@ -64,7 +64,20 @@ export function BrowseBoard({feed,category,filters}:{feed:PublicFeed;category?:s
     {category==="meat"&&<EmbeddedMeatCalculator/>}
     {category==="livestock"&&<section className="mb-5 space-y-2" aria-label="Quick livestock filters">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-extrabold text-green-d">Find farm animals</h2><Link href={postHref} className="back-link">+ Post livestock</Link></div>
-      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1"><Link href={quickLink({species:"",purpose:""})} className={quickClass(!filters.species&&!filters.purpose)}>All animals</Link><Link href={quickLink({species:"pig",purpose:"fair_project"})} className={quickClass(filters.species==="pig"&&filters.purpose==="fair_project")}>Fair pigs</Link><Link href={quickLink({species:"",purpose:"fair_project"})} className={quickClass(!filters.species&&filters.purpose==="fair_project")}>All fair projects</Link>{Object.entries(speciesLabels).sort(([a],[b])=>a==="pig"?-1:b==="pig"?1:0).map(([key,label])=><Link key={key} href={quickLink({species:key,purpose:""})} className={quickClass(filters.species===key&&!filters.purpose)}>{label}</Link>)}</div>
+      <div className="space-y-1">
+        <p className="text-xs font-semibold text-muted">Animal</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Animal">
+          <Link href={quickLink({species:""})} aria-current={!filters.species?"true":undefined} className={quickClass(!filters.species)}>All animals</Link>
+          {Object.entries(speciesLabels).map(([key,label])=><Link key={key} href={quickLink({species:key})} aria-current={filters.species===key?"true":undefined} className={quickClass(filters.species===key)}>{label}</Link>)}
+        </div>
+      </div>
+      <div className="space-y-1">
+        <p className="text-xs font-semibold text-muted">Purpose</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Purpose">
+          <Link href={quickLink({purpose:""})} aria-current={!filters.purpose?"true":undefined} className={quickClass(!filters.purpose)}>All purposes</Link>
+          {Object.entries(livestockPurposeLabels).map(([key,label])=><Link key={key} href={quickLink({purpose:key})} aria-current={filters.purpose===key?"true":undefined} className={quickClass(filters.purpose===key)}>{label}</Link>)}
+        </div>
+      </div>
     </section>}
     {!!Object.keys(foodKinds).length&&<section className="mb-5 space-y-2" aria-label="Quick product filters"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-extrabold text-green-d">{category==="eggs"?"Find farm eggs":"Find local baked goods"}</h2><Link href={postHref} className="back-link">+ Post {category==="eggs"?"eggs":"baked goods"}</Link></div><div className="flex gap-2 overflow-x-auto no-scrollbar pb-1"><Link href={quickLink({food:""})} className={quickClass(!filters.food)}>All {category==="eggs"?"eggs":"baked goods"}</Link>{Object.entries(foodKinds).map(([key,label])=><Link key={key} href={quickLink({food:key})} className={quickClass(filters.food===key)}>{label}</Link>)}</div></section>}
     <section aria-busy={pending}>

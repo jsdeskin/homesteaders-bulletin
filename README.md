@@ -22,7 +22,7 @@ Open http://localhost:3000. Supabase migrations are versioned in `supabase/migra
 - The expandable meat-share estimator is on the Meat Shares category page, with a listing-specific calculator on eligible share detail pages. It provides estimates, not quotes or transactions.
 - Wanted/ISO requests have a need-by date; listings expire and can be renewed when eligible.
 - Seller-stated production practices are optional discovery filters, not certifications.
-- Spring pilot priorities: agricultural livestock (including Fair Pigs and All Fair Projects filters, sex/class and per-head pricing), eggs (flock type and dozen units) and baked goods (product type, loaf/pack pricing and optional ingredients or allergen notes). Dairy is temporarily paused in browse and posting; existing data is retained.
+- Spring pilot priorities: agricultural livestock (with independent species and purpose filters, sex/class and per-head pricing), eggs (flock type and dozen units) and baked goods (product type, loaf/pack pricing and optional ingredients or allergen notes). Dairy is temporarily paused in browse and posting; existing data is retained.
 - Moderation, reporting, rate limits and private conversation blocking support a cleaner bulletin.
 - The guided drafting helper can work without a paid AI service. Optional server AI and external notification delivery require separate configuration.
 
