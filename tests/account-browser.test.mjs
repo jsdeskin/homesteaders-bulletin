@@ -7,6 +7,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const base='http://127.0.0.1:37882',backend='https://bulletin-test.invalid';
 const id='11111111-1111-4111-8111-111111111111';
+const neighbor='22222222-2222-4222-8222-222222222222',savedId='33333333-3333-4333-8333-333333333333',threadId='44444444-4444-4444-8444-444444444444';
 const tokenHash='local_mock_token_only_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const jwt=(uid)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:uid,role:'authenticated',aud:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'LOCAL_TEST_SIGNATURE'].join('.');
 const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','37882'],{env:{...process.env,BULLETIN_PUBLIC_FEED_ENABLED:'false',NEXT_PUBLIC_BULLETIN_ACCOUNTS_ENABLED:'true',NEXT_PUBLIC_SUPABASE_URL:backend,NEXT_PUBLIC_SUPABASE_ANON_KEY:'local-mock-key'},stdio:['ignore','pipe','pipe']});
@@ -21,6 +22,9 @@ try{
     const user={id,aud:'authenticated',role:'authenticated',email:'local-test@example.invalid',phone:'',email_confirmed_at:'2026-12-30T00:00:00Z',created_at:'2026-12-30T00:00:00Z',app_metadata:{provider:'email',providers:['email']},user_metadata:{}};
     const session=()=>({access_token:jwt(id),refresh_token:'LOCAL_MOCK_REFRESH_ONLY',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user});
     let profile=null,moderator=false;const listings=[],received=[],unexpected=[],photos=new Map(),history=[];
+    const savedRows=[{listing_id:savedId}],savedListing={id:savedId,title:'Local-only saved seedling listing',city:'Entiat',category:'produce'};
+    const messages=[{id:randomUUID(),sender_id:neighbor,body:'Mock neighbor asks about pickup.',created_at:new Date(Date.now()-10000).toISOString()}];
+    const thread={id:threadId,listing_id:savedId,listing_title:'Local-only seedling conversation',buyer_id:neighbor,seller_id:id,unread:1,muted:false,last_activity:messages[0].created_at};
     const tinyPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGNImJgERwzEcQAnEhUxr9Z0UwAAAABJRU5ErkJggg==','base64');
     await context.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url()),method=req.method();
@@ -45,6 +49,16 @@ try{
         if(method==='POST'){profile=body;return reply({},201);}
         if(method==='PATCH'){profile={...profile,...body};return reply({});}
       }
+      if(path==='/rest/v1/bulletin_saved'){
+        if(method==='GET')return reply(savedRows);
+        if(method==='DELETE'){assert.equal(url.searchParams.get('user_id'),'eq.'+id);assert.equal(url.searchParams.get('listing_id'),'eq.'+savedId);savedRows.splice(0);return reply(null);}
+      }
+      if(path==='/rest/v1/bulletin_public_feed')return reply([savedListing]);
+      if(path==='/rest/v1/rpc/bulletin_inbox')return reply(body.p_thread===null||body.p_thread===threadId?[thread]:[]);
+      if(path==='/rest/v1/bulletin_messages'&&method==='GET'){assert.equal(url.searchParams.get('thread_id'),'eq.'+threadId);return reply([...messages].reverse().slice(0,Number(url.searchParams.get('limit')??101)));}
+      if(path==='/rest/v1/rpc/bulletin_mark_thread_read'){assert.equal(body.p_thread,threadId);assert.equal(body.p_message,messages.at(-1).id);thread.unread=0;return reply(null);}
+      if(path==='/rest/v1/rpc/bulletin_send_message'){assert.equal(body.p_thread,threadId);messages.push({id:randomUUID(),sender_id:id,body:body.p_body,created_at:new Date().toISOString()});thread.last_activity=messages.at(-1).created_at;return reply(null);}
+      if(path==='/rest/v1/rpc/bulletin_mute_thread'){assert.equal(body.p_thread,threadId);thread.muted=body.p_muted;return reply(null);}
       if(path==='/rest/v1/rpc/bulletin_my_account_actions')return reply([]);
       if(path==='/rest/v1/rpc/bulletin_is_moderator')return reply(moderator);
       if(path.startsWith('/storage/v1/object/bulletin-photos/')&&method==='POST'){
@@ -194,6 +208,30 @@ try{
     await page.getByRole('button',{name:'Submit changes for review'}).click();
     await page.getByRole('heading',{name:'Changes submitted for review'}).waitFor();
     assert.notEqual(sale.photo_path,originalPhoto);assert.equal(sale.status,'pending');assert.equal(sale.expires_at,originalExpiry);assert.equal(photos.size,2);
+    // Private saved and messaging records exist only in the intercepted browser API.
+    await page.goto(base+'/saved');
+    await page.getByRole('link',{name:savedListing.title}).waitFor();
+    await page.getByRole('button',{name:'Remove',exact:true}).click();
+    await page.getByText('No saved listings yet.',{exact:true}).waitFor();
+    assert.equal(savedRows.length,0);
+    await page.goto(base+'/messages');
+    await page.getByText('1 unread',{exact:true}).waitFor();
+    await page.getByRole('button',{name:/Local-only seedling conversation/}).click();
+    await page.getByText('Mock neighbor asks about pickup.',{exact:true}).waitFor();
+    await page.getByText('1 unread',{exact:true}).waitFor({state:'hidden'});
+    assert.equal(thread.unread,0);
+    await page.getByRole('button',{name:'When is pickup?',exact:true}).click();
+    assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),'When is pickup?');
+    assert.equal(messages.length,1,'Quick reply only drafts; it must not send automatically');
+    await page.getByRole('button',{name:'Send message',exact:true}).click();
+    await page.getByText('When is pickup?',{exact:true}).filter({visible:true}).first().waitFor();
+    assert.equal(messages.length,2);
+    await page.getByRole('button',{name:'Mute',exact:true}).click();
+    await page.getByRole('button',{name:'Unmute',exact:true}).waitFor();
+    assert.ok(thread.muted);
+    await page.getByRole('button',{name:'Unmute',exact:true}).click();
+    await page.getByRole('button',{name:'Mute',exact:true}).waitFor();
+    assert.equal(thread.muted,false);
     const width=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
     assert.ok(width.body<=width.screen+2,JSON.stringify(width));
     await page.goto(base+'/account');
@@ -201,6 +239,6 @@ try{
     await page.getByRole('heading',{name:'Sign in or create an account'}).waitFor();
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
     await context.close();
-    console.log(`${viewport.width}px: simulated sign-in recovery, phone verification, profile, wanted submission, expiry reminder, renewal, fulfillment, sale photo upload, moderation, revision-safe edits, replacement photo and sign-out passed.`);
+    console.log(`${viewport.width}px: simulated sign-in recovery, phone verification, profile, wanted submission, expiry reminder, renewal, fulfillment, sale photo upload, moderation, revision-safe edits, replacement photo, saved listings, unread/mute, private quick replies and sign-out passed.`);
   }
 }finally{await browser?.close();app.kill();}
