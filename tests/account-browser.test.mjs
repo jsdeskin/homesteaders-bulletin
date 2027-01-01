@@ -46,9 +46,17 @@ try{
       if(method==='OPTIONS')return route.fulfill({status:204,headers});
       let body=null;try{body=req.postDataJSON();}catch{}
       const path=url.pathname;received.push({path,method,body});
-      if(path==='/auth/v1/otp')return reply({});
+      if(path==='/auth/v1/otp'){
+        if(body?.phone){
+          assert.equal(body.create_user,false,'Phone sign-in must never create accounts');
+          assert.equal(body.channel,'sms');
+          if(body.phone!=='+15095550123'||!user.phone_confirmed_at)return reply({message:'Unknown mock phone'},400);
+        }
+        return reply({});
+      }
       if(path==='/auth/v1/verify'){
         if(body?.type==='email'&&body.token_hash===tokenHash)return reply(session());
+        if(body?.type==='sms'&&body.token==='654321'&&body.phone==='+15095550123'&&user.phone_confirmed_at)return reply(session());
         if(body?.type==='phone_change'&&body.token==='123456'&&body.phone==='+15095550123'){user.phone=body.phone.slice(1);user.phone_confirmed_at=new Date().toISOString();return reply(session());}
         return reply({message:'Invalid mock verification'},400);
       }
@@ -114,7 +122,7 @@ try{
     await page.getByRole('button',{name:'Send sign-in email'}).click();
     await page.getByRole('heading',{name:'Check your email'}).waitFor();
     assert.ok(await page.getByRole('button',{name:/Resend in/}).isDisabled());
-    await page.getByText('Sign-in link keeps returning here?',{exact:true}).click();
+    await page.getByLabel('Paste your copied sign-in link').waitFor();
     await page.getByLabel('Paste your copied sign-in link').fill('https://elsewhere.invalid/auth/v1/verify?token='+tokenHash+'&type=magiclink');
     await page.getByRole('button',{name:'Finish sign-in here'}).click();
     await page.getByText('Use the original, unused Bulletin sign-in link',{exact:false}).waitFor();
@@ -321,8 +329,31 @@ try{
     await page.goto(base+'/account');
     await page.getByRole('button',{name:'Sign out'}).click();
     await page.getByRole('heading',{name:'Sign in or create an account'}).waitFor();
+    // Returning sellers can sign in in the current browser without crossing an email-link redirect.
+    await page.getByRole('button',{name:'Text me a code'}).click();
+    await page.getByLabel('Verified mobile number').fill('5095559999');
+    await page.getByRole('button',{name:'Send text code'}).click();
+    await page.getByText(/We couldn't send a code/).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'Account verification'}).count(),0);
+    await page.getByLabel('Verified mobile number').fill('(509) 555-0123');
+    await page.getByRole('button',{name:'Send text code'}).click();
+    await page.getByRole('heading',{name:'Enter your text code'}).waitFor();
+    assert.ok(await page.getByRole('button',{name:/Resend in/}).isDisabled());
+    await page.getByLabel('Text sign-in code').fill('111111');
+    await page.getByRole('button',{name:'Sign in',exact:true}).click();
+    await page.getByText(/That code could not be verified/).waitFor();
+    await page.getByLabel('Text sign-in code').fill('654321');
+    await page.getByRole('button',{name:'Sign in',exact:true}).click();
+    await page.getByText('Email: Verified',{exact:true}).waitFor();
+    await page.getByText('Phone: Verified',{exact:true}).waitFor();
+    await page.getByRole('link',{name:'View public profile'}).waitFor();
+    assert.equal(await page.getByLabel('Display name or farm name').inputValue(),'Cedar Creek Test Farm');
+    await page.reload();
+    await page.getByText('Phone: Verified',{exact:true}).waitFor();
+    await page.getByRole('link',{name:'View public profile'}).waitFor();
+    assert.equal(await page.getByLabel('Display name or farm name').inputValue(),'Cedar Creek Test Farm');
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
     await context.close();
-    console.log(`${viewport.width}px: simulated sign-in recovery, phone verification, profile, wanted submission, expiry reminder, renewal, fulfillment, livestock, egg and bakery photo submissions, moderation, revision-safe edits, replacement photo, saved listings, unread/mute, private quick replies and sign-out passed.`);
+    console.log(`${viewport.width}px: simulated email link recovery, verified-phone sign-in, reload persistence, phone verification, profile, wanted submission, expiry reminder, renewal, fulfillment, livestock, egg and bakery photo submissions, moderation, revision-safe edits, replacement photo, saved listings, unread/mute, private quick replies and sign-out passed.`);
   }
 }finally{await browser?.close();app.kill();}

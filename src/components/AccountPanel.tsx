@@ -22,7 +22,7 @@ export function AccountPanel(){
   async function run(operation:()=>Promise<void>){setBusy(true);setNotice("");try{await operation();}catch(e){setNotice(e instanceof Error?e.message:"Please try again.");}finally{setBusy(false);}}
   if(!client)return <div className="calculator-panel"><h2 className="text-xl font-bold text-green-d">Account setup</h2><p className="mt-2 text-muted">This development preview is not connected to an account database. Explore the posting form while secure verification is being configured.</p><Link href="/post" className="primary-btn mt-5">Explore posting</Link></div>;
   if(loading)return <p role="status">Checking your account…</p>;
-  if(!user)return <EmailSignIn client={client} authIssue={authIssue}/>;
+  if(!user)return <AccountSignIn client={client} authIssue={authIssue}/>;
   return <div className="space-y-4">
     <section className="calculator-panel"><h2 className="text-xl font-bold text-green-d">Account verification</h2><p className="mt-3 text-sm">Email: {user.email_confirmed_at?"Verified":"Not verified"}</p><p className="text-sm">Phone: {user.phone_confirmed_at?"Verified":"Not verified"}</p>
     {!user.phone_confirmed_at&&<form className="mt-4 space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{const digits=phone.trim().replace(/[\s().-]/g,"");const normalized=/^\d{10}$/.test(digits)?"+1"+digits:/^1\d{10}$/.test(digits)?"+"+digits:digits;if(!/^\+1\d{10}$/.test(normalized))throw new Error("Enter a valid 10-digit US mobile number.");const {error}=await client.auth.updateUser({phone:normalized});if(error)throw error;setPhone(normalized);setSent(true);setNotice("Check your phone for a verification code. This is for account verification only.");});}}><label className="field">Mobile number<input type="tel" autoComplete="tel" placeholder="(509) 555-0123" maxLength={26} value={phone} onChange={e=>{setPhone(e.target.value);setSent(false);}} required/></label><button className="outline-btn" disabled={busy}>Send code</button></form>}
@@ -35,7 +35,69 @@ export function AccountPanel(){
 }
 /** Link mode is compatible with default SMTP; enable codes only with matching mail templates. */
 const emailCodeEnabled=process.env.NEXT_PUBLIC_BULLETIN_EMAIL_CODE_ENABLED==="true";
-function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}){
+function AccountSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}){
+  const [mode,setMode]=useState<"email"|"phone">("email");
+  return <div className="space-y-3">
+    {authIssue&&<p role="alert" className="rounded-xl border border-gold bg-paper p-3 text-sm">{authIssue}</p>}
+    <section className="calculator-panel space-y-3" aria-label="Sign-in method">
+      <h2 className="text-sm font-extrabold text-green-d">Choose how to sign in</h2>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" aria-pressed={mode==="email"} className={mode==="email"?"primary-btn":"outline-btn"} onClick={()=>setMode("email")}>Email</button>
+        <button type="button" aria-pressed={mode==="phone"} className={mode==="phone"?"primary-btn":"outline-btn"} onClick={()=>setMode("phone")}>Text me a code</button>
+      </div>
+      <p className="text-sm text-muted">Already verified your mobile number? Choose text message to sign in without opening an email link. New users start with email.</p>
+    </section>
+    {mode==="phone"?<PhoneSignIn client={client} onBack={()=>setMode("email")}/>:<EmailSignIn client={client}/>}
+  </div>;
+}
+function PhoneSignIn({client,onBack}:{client:SupabaseClient;onBack:()=>void}){
+  const [phone,setPhone]=useState(""),[sentTo,setSentTo]=useState(""),[code,setCode]=useState("");
+  const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[resendAt,setResendAt]=useState(0),[clock,setClock]=useState(0);
+  useEffect(()=>{
+    if(!resendAt)return;
+    const timer=window.setInterval(()=>setClock(Date.now()),1000);
+    return ()=>window.clearInterval(timer);
+  },[resendAt]);
+  const waitSeconds=Math.max(0,Math.ceil((resendAt-clock)/1000));
+  async function sendText(address:string){
+    const digits=address.trim().replace(/[\s().-]/g,"");
+    const normalized=/^\d{10}$/.test(digits)?"+1"+digits:/^1\d{10}$/.test(digits)?"+"+digits:digits;
+    if(!/^\+1\d{10}$/.test(normalized)){setNotice("Enter a valid 10-digit US mobile number.");return;}
+    setBusy(true);setNotice("");
+    try{
+      // A phone sign-in may only access an existing linked account; never create phone-only accounts.
+      const {error}=await client.auth.signInWithOtp({phone:normalized,options:{shouldCreateUser:false,channel:"sms"}});
+      if(error)throw error;
+      const now=Date.now();setClock(now);setResendAt(now+60_000);setSentTo(normalized);setCode("");
+      setNotice("Check your text messages for the sign-in code.");
+    }catch{setNotice("We couldn't send a code. Use the mobile number already verified on your account, wait a minute if you've requested a code recently, or sign in with email.");}
+    finally{setBusy(false);}
+  }
+  async function verifyText(){
+    setBusy(true);setNotice("");
+    try{
+      const {data,error}=await client.auth.verifyOtp({phone:sentTo,token:code,type:"sms"});
+      if(error||!data.session)throw new Error();
+      setCode("");setNotice("Signed in. Opening your account…");
+    }catch{setNotice("That code could not be verified. Check it or request a new code.");}finally{setBusy(false);}
+  }
+  return <section className="calculator-panel space-y-4">
+    <h2 className="text-xl font-bold text-green-d">{sentTo?"Enter your text code":"Sign in with your mobile number"}</h2>
+    {!sentTo?<form className="space-y-4" onSubmit={e=>{e.preventDefault();void sendText(phone);}}>
+      <p className="text-muted">Enter the mobile number already verified on your Bulletin account. This does not create a new account.</p>
+      <label className="field">Verified mobile number<input type="tel" autoComplete="tel" placeholder="(509) 555-0123" maxLength={26} value={phone} onChange={e=>setPhone(e.target.value)} required/></label>
+      <button className="primary-btn w-full" disabled={busy}>{busy?"Sending…":"Send text code"}</button>
+    </form>:<form className="space-y-4" onSubmit={e=>{e.preventDefault();void verifyText();}}>
+      <p className="text-muted">Enter the six-digit code sent to your mobile number without leaving this page.</p>
+      <label className="field">Text sign-in code<input type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,6))} required/></label>
+      <button className="primary-btn w-full" disabled={busy||code.length!==6}>{busy?"Verifying…":"Sign in"}</button>
+      <div className="flex flex-wrap gap-2"><button type="button" className="outline-btn" disabled={busy||waitSeconds>0} onClick={()=>void sendText(sentTo)}>{waitSeconds>0?`Resend in ${waitSeconds}s`:"Resend text code"}</button><button type="button" className="outline-btn" disabled={busy} onClick={()=>{setSentTo("");setCode("");setNotice("");}}>Change number</button></div>
+    </form>}
+    <button type="button" className="back-link text-sm" disabled={busy} onClick={onBack}>New to the Bulletin? Continue with email</button>
+    <p role="status" aria-live="polite" className="text-sm">{notice}</p>
+  </section>;
+}
+function EmailSignIn({client}:{client:SupabaseClient}){
   const [email,setEmail]=useState(""),[sentTo,setSentTo]=useState(""),[code,setCode]=useState(""),[copiedLink,setCopiedLink]=useState("");
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[resendAt,setResendAt]=useState(0),[clock,setClock]=useState(0);
   useEffect(()=>{
@@ -78,7 +140,6 @@ function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}
   }
   return <section className="calculator-panel space-y-4">
     <h2 className="text-xl font-bold text-green-d">{sentTo?(emailCodeEnabled?"Enter your email code":"Check your email"):"Sign in or create an account"}</h2>
-    {!sentTo&&authIssue&&<p role="alert" className="rounded-xl border border-gold p-3 text-sm">{authIssue}</p>}
     {!sentTo?<form className="space-y-4" onSubmit={e=>{e.preventDefault();void sendCode(email);}}>
       <p className="text-muted">Browse without an account. Verify your email and phone before posting.</p>
       <label className="field">Email address<input type="email" autoComplete="email" autoCapitalize="none" value={email} onChange={e=>setEmail(e.target.value)} required/></label>
@@ -89,11 +150,11 @@ function EmailSignIn({client,authIssue}:{client:SupabaseClient;authIssue:string}
       <button className="primary-btn w-full" disabled={busy||code.length!==6}>{busy?"Please wait…":"Verify email"}</button>
       <div className="flex flex-wrap gap-2"><button type="button" className="outline-btn" disabled={busy||waitSeconds>0} onClick={()=>void sendCode(sentTo)}>{waitSeconds>0?`Resend in ${waitSeconds}s`:"Resend code"}</button><button type="button" className="outline-btn" disabled={busy} onClick={()=>{setSentTo("");setCode("");setNotice("");}}>Use a different email</button></div>
     </form>:<div className="space-y-4">
-      <p className="text-muted">Open the latest sign-in email sent to <strong className="break-all">{sentTo}</strong> and tap its link. Continue in the Bulletin page that opens from the email, even if it opens in another tab or browser.</p>
+      <p className="text-muted">Check the latest sign-in email sent to <strong className="break-all">{sentTo}</strong>. On a phone, use the option below to copy and paste the unused link here, so you can finish signing in without switching browsers. You can also tap the link and continue in the Bulletin page it opens.</p>
       <p className="text-sm text-muted">If you already opened the link, do not request another email. Return to the page opened by that link to finish verification.</p>
       <div className="flex flex-wrap gap-2"><button type="button" className="outline-btn" disabled={busy||waitSeconds>0} onClick={()=>void sendCode(sentTo)}>{waitSeconds>0?`Resend in ${waitSeconds}s`:"Resend email"}</button><button type="button" className="outline-btn" disabled={busy} onClick={()=>{setSentTo("");setCode("");setNotice("");}}>Use a different email</button></div>
     </div>}
-    {!emailCodeEnabled&&<details className="border-t border-line pt-3"><summary className="font-bold text-green-d cursor-pointer">Sign-in link keeps returning here?</summary>
+    {!emailCodeEnabled&&<details open={!!sentTo} className="border-t border-line pt-3"><summary className="font-bold text-green-d cursor-pointer">Sign-in link keeps returning here?</summary>
       <p className="text-sm mt-2">If your mail app opens another browser, use the newest, unused email link directly here. On your phone, press and hold <strong>Sign in</strong> in the email, choose <strong>Copy Link</strong> (do not open the link), and return to this Bulletin tab.</p>
       <form className="mt-3 space-y-3" onSubmit={e=>{e.preventDefault();void verifyCopiedLink();}}>
         <label className="field">Paste your copied sign-in link<input type="password" autoComplete="off" spellCheck={false} value={copiedLink} onChange={e=>setCopiedLink(e.target.value)} required maxLength={2000}/></label>
