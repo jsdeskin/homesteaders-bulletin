@@ -2,14 +2,48 @@
 import {useState} from "react";
 import {getBulletinClient} from "@/lib/bulletin-client";
 import {kindLabels,speciesLabels,unitLabels,livestockSexLabels,livestockPurposeLabels,unitsFor,type Draft} from "@/lib/listing-draft";
-import {foodKindLabel,foodKindsFor} from "@/lib/priority-categories";
-import {isRegion,regionOptions,validPostalCode} from "@/lib/regions";
+import {foodKindLabel} from "@/lib/priority-categories";
+import {regionOptions,validPostalCode} from "@/lib/regions";
 import {categoryLabel} from "@/lib/data";
 import {guidedDraft,type Suggestion} from "@/lib/guided-draft";
 import {refineReviewedDraft} from "@/lib/ai-draft-review";
-export function SellerDraftAssistant({enabled,onApply}:{enabled:boolean;onApply:(patch:Partial<Draft>)=>void}){
+import {extractDraftFacts} from "@/lib/draft-facts";
+import {traitLabels} from "@/lib/listing-traits";
+import {ListingInterview} from "./ListingInterview";
+import {suggestionPatch,cleanInterviewPatch,supplementalFacts,previewSuggestion,interviewQuestions,answerNote,type InterviewQuestion,type InterviewKey,type InterviewAnswer} from "@/lib/listing-interview";
+export function SellerDraftAssistant({enabled,now,photoSelected,onApply}:{enabled:boolean;now:string;photoSelected:boolean;onApply:(patch:Partial<Draft>)=>void}){
   const [notes,setNotes]=useState(""),[suggestion,setSuggestion]=useState<Suggestion|null>(null),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
-  const [details,setDetails]=useState("");
+  const [details,setDetails]=useState(""),[answers,setAnswers]=useState<Partial<Draft>>({}),[skipped,setSkipped]=useState<InterviewKey[]>([]);
+  const suggested=suggestion?suggestionPatch(suggestion):{};
+  const known=cleanInterviewPatch({...suggested,...supplementalFacts(notes,{...suggested,...answers}),...answers});
+  const shown=suggestion?previewSuggestion(suggestion,known):null;
+  const questions=shown?interviewQuestions(known,now,skipped):[];
+  const supplementalKeys=["time_zone","need_by","processing_date","butcher_rate","butcher_flat_fee","butcher_fee_scope","production_traits","food_notes"] as const;
+  function keepSupplemental(p:Partial<Draft>){
+    return Object.fromEntries(supplementalKeys.filter(k=>p[k]!==undefined).map(k=>[k,p[k]])) as Partial<Draft>;
+  }
+  function saveAnswer(q:InterviewQuestion,value:InterviewAnswer){
+    if(!shown||busy)return;
+    const next={...known,[q.key]:value} as Partial<Draft>;
+    if(q.key==="category"&&value!==known.category){
+      for(const key of ["species","share_size","price_unit","livestock_breed","livestock_age","livestock_sex","livestock_purpose","production_traits","food_kind","food_notes","processing_date","butcher_rate","butcher_flat_fee","butcher_fee_scope"] as const)delete next[key];
+      setSkipped([]);
+    }
+    if(q.key==="species"&&value!==known.species){
+      for(const key of ["share_size","livestock_breed","livestock_age","livestock_sex","livestock_purpose","production_traits"] as const)delete next[key];
+      setSkipped([]);
+    }
+    if(q.key==="state"&&value!==known.state)delete next.time_zone;
+    const clean=cleanInterviewPatch(next);
+    setSuggestion(previewSuggestion(shown,clean));
+    setAnswers(old=>{
+      const explicit={...old,...keepSupplemental(clean),[q.key]:value};
+      return Object.fromEntries(Object.entries(explicit).filter(([key])=>Object.hasOwn(clean,key))) as Partial<Draft>;
+    });
+    const fact=answerNote(q.key,value);
+    if(fact&&notes.length+fact.length+1<=2000)setNotes(old=>old.trim()+"\n"+fact);
+    setStatus("Answer saved. The posting form will use it when you apply the draft.");
+  }
   async function generate(source=notes){
     setBusy(true);setStatus("");
     try{
@@ -24,88 +58,85 @@ export function SellerDraftAssistant({enabled,onApply}:{enabled:boolean;onApply:
         }
         throw new Error(value.message??"Draft unavailable.");
       }
-      setSuggestion(value as Suggestion);setDetails("");setStatus("AI draft ready. Confirm every detail before using it.");
+      const next=value as Suggestion;
+      setSuggestion(shown?previewSuggestion(next,{...known,title:next.title??known.title,description:next.description??known.description}):next);
+      setAnswers(old=>{const copy={...old};delete copy.title;delete copy.description;return copy;});
+      setDetails("");setStatus("AI draft ready. Confirm every detail before using it.");
     }catch(e){setStatus((e instanceof Error?e.message:"Draft unavailable.")+(suggestion?" Your current draft is unchanged.":" You can still create a draft on this device."));}finally{setBusy(false);}
   }
   function localDraft(source=notes){
-    setSuggestion(null);setDetails("");setStatus("");
+    setSuggestion(null);setDetails("");setStatus("");setAnswers({});setSkipped([]);
     const draft=guidedDraft(source);
     if(!draft.allowed){setStatus(draft.reason);return;}
     setSuggestion(draft);setStatus("Draft created on this device. Verify the details before using it.");
   }
   function refine(additional=details){
-    if(!suggestion||!additional.trim()||busy)return;
+    if(!shown||!additional.trim()||busy)return;
     const answer=additional.trim();
     const state=regionOptions.find(([key,region])=>[key.toLowerCase(),region.name.toLowerCase()].includes(answer.toLowerCase()));
-    const clarified=!suggestion.postal_code&&validPostalCode(answer)?"ZIP: "+answer:
-      !suggestion.state&&state?"State: "+state[0]:
-      suggestion.quantity===null&&/^(?:[0-9]{1,4}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)$/i.test(answer)?"Quantity: "+answer:answer;
+    const clarified=!shown.postal_code&&validPostalCode(answer)?"ZIP: "+answer:
+      !shown.state&&state?"State: "+state[0]:
+      shown.quantity===null&&/^(?:[0-9]{1,4}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)$/i.test(answer)?"Quantity: "+answer:answer;
     const source=notes.trim().endsWith("\n"+clarified)?notes.trim():notes.trim()+"\n"+clarified;
     if(source.length>2000){setStatus("Keep your combined notes under 2,000 characters.");return;}
-    const updated=refineReviewedDraft(source,suggestion,clarified);
+    const updated=refineReviewedDraft(source,shown,clarified);
     if(!updated.allowed){setStatus(updated.reason+" Your current draft is unchanged.");return;}
-    setNotes(source);setSuggestion(updated);setDetails("");
+    setNotes(source);setSuggestion(updated);
+    setAnswers(old=>{
+      const detected=extractDraftFacts(clarified,updated.category,updated.kind);
+      const explicitUpdate=supplementalFacts(clarified,suggestionPatch(updated));
+      const changed=new Set([...Object.entries(detected).filter(([,value])=>value!==null).map(([key])=>key),...Object.keys(explicitUpdate)]);
+      const preserved=Object.fromEntries(Object.entries(old).filter(([key])=>!changed.has(key))) as Partial<Draft>;
+      return {...preserved,...explicitUpdate};
+    });setDetails("");
     setStatus("Updated your draft from the details you provided. No additional AI request needed.");
   }
-  function apply(s:Suggestion){
-    const patch:Partial<Draft>={};
-    if(s.category&&Object.hasOwn(categoryLabel,s.category))patch.category=s.category;
-    if(s.kind&&Object.hasOwn(kindLabels,s.kind))patch.kind=s.kind as Draft["kind"];
-    if(s.species&&Object.hasOwn(speciesLabels,s.species))patch.species=s.species as Draft["species"];
-    if(s.share_size&&["whole","half","quarter"].includes(s.share_size))patch.share_size=s.share_size as Draft["share_size"];
-    if(s.price_unit&&Object.hasOwn(unitLabels,s.price_unit))patch.price_unit=s.price_unit as Draft["price_unit"];
-    if(s.postal_code)patch.postal_code=s.postal_code;
-    if(s.state&&isRegion(s.state)){patch.state=s.state;patch.time_zone="";}
-    if(s.category==="livestock"){
-      if(s.livestock_breed)patch.livestock_breed=s.livestock_breed;
-      if(s.livestock_age)patch.livestock_age=s.livestock_age;
-      if(s.livestock_sex&&Object.hasOwn(livestockSexLabels,s.livestock_sex))patch.livestock_sex=s.livestock_sex as Draft["livestock_sex"];
-      if(s.livestock_purpose&&Object.hasOwn(livestockPurposeLabels,s.livestock_purpose))patch.livestock_purpose=s.livestock_purpose as Draft["livestock_purpose"];
-    }
-    if(s.food_kind&&s.category&&Object.hasOwn(foodKindsFor(s.category),s.food_kind))patch.food_kind=s.food_kind;
-    if(s.title)patch.title=s.title;if(s.description)patch.description=s.description;if(s.city)patch.city=s.city;
-    if(s.quantity!==null)patch.quantity=String(s.quantity);if(s.price_usd!==null)patch.price_usd=String(s.price_usd);
-    onApply(patch);setSuggestion(null);setStatus("Draft added. Review every field and add your photo and confirmations before submitting.");
+  function apply(){
+    onApply(known);setSuggestion(null);setAnswers({});setSkipped([]);setStatus("Draft added. Review every field and add your photo and confirmations before submitting.");
   }
   return <details className="calculator-panel">
     <summary className="cursor-pointer font-extrabold text-green-d">Help me write my listing</summary>
     <div className="space-y-3 mt-3">
       <p className="text-sm text-muted">Tell us what you have in your own words. Type or use your phone keyboard’s microphone. We’ll suggest a listing and ask about missing details.</p>
-      <label className="field">Tell us what you are selling or looking for<textarea rows={4} value={notes} maxLength={2000} disabled={busy} onChange={e=>{setNotes(e.target.value);setSuggestion(null);setDetails("");setStatus("");}} placeholder="Describe the animals or goods, quantity, price and pickup area…"/></label>
+      <label className="field">Tell us what you are selling or looking for<textarea rows={4} value={notes} maxLength={2000} disabled={busy} onChange={e=>{setNotes(e.target.value);setSuggestion(null);setDetails("");setStatus("");setAnswers({});setSkipped([]);}} placeholder="Describe the animals or goods, quantity, price and pickup area…"/></label>
       <p className="fine-print">Keep contact, exact addresses and payment details out of your notes. {enabled?"Choosing AI sends your typed or dictated notes to the AI provider.":"The on-device helper keeps your notes on this device."} Nothing is published automatically.</p>
       <div className="flex flex-wrap gap-2">
         {enabled&&<button className="primary-btn" type="button" disabled={busy||notes.trim().length<10} onClick={()=>void generate()}>{busy?"Drafting…":"Generate AI draft"}</button>}
         <button className={enabled?"outline-btn":"primary-btn"} type="button" disabled={busy||notes.trim().length<10} onClick={()=>localDraft()}>Create draft on device</button>
       </div>
       {!enabled&&<p className="fine-print">The on-device draft helper is available now. AI drafting requires a verified account and enabled provider.</p>}
-      {suggestion&&<section className="rounded-xl bg-[#e7ede2] p-4 space-y-3" aria-label="Draft review">
+      {shown&&<section className="rounded-xl bg-[#e7ede2] p-4 space-y-3" aria-label="Draft review">
         <h3 className="font-extrabold">Review this suggestion</h3>
-        <p className="font-bold">{suggestion.title||"Title still needed"}</p>
-        <p className="text-sm whitespace-pre-wrap">{suggestion.description}</p>
+        <p className="font-bold">{shown.title||"Title still needed"}</p>
+        <p className="text-sm whitespace-pre-wrap">{shown.description}</p>
         <dl className="grid grid-cols-2 gap-2 text-sm">
           {([
-            ["Listing type",suggestion.kind&&kindLabels[suggestion.kind as keyof typeof kindLabels]],
-            ["Category",suggestion.category&&categoryLabel[suggestion.category]],
-            ["Animal",suggestion.species&&speciesLabels[suggestion.species as keyof typeof speciesLabels]],
-            ["Product",foodKindLabel(suggestion.food_kind)],
-            ["Breed / age",[suggestion.livestock_breed,suggestion.livestock_age].filter(Boolean).join(" · ")],
-            ["Purpose",suggestion.livestock_purpose&&livestockPurposeLabels[suggestion.livestock_purpose as keyof typeof livestockPurposeLabels]],
-            ["Sex / class",suggestion.livestock_sex&&livestockSexLabels[suggestion.livestock_sex as keyof typeof livestockSexLabels]],
-            ["Share size",suggestion.share_size],
-            ["Quantity",suggestion.quantity===null?"Not yet specified":String(suggestion.quantity)],
-            ["Price",suggestion.kind==="sale"?(suggestion.price_usd===null?"Not yet specified":"$"+suggestion.price_usd+(suggestion.price_unit?" / "+unitLabels[suggestion.price_unit as keyof typeof unitLabels]:" (confirm unit)")):null],
-            ["Pickup area",[suggestion.city,suggestion.state,suggestion.postal_code].filter(Boolean).join(", ")]
+            ["Listing type",shown.kind&&kindLabels[shown.kind as keyof typeof kindLabels]],
+            ["Category",shown.category&&categoryLabel[shown.category]],
+            ["Animal",shown.species&&speciesLabels[shown.species as keyof typeof speciesLabels]],
+            ["Product",foodKindLabel(shown.food_kind)],
+            ["Breed / age",[shown.livestock_breed,shown.livestock_age].filter(Boolean).join(" · ")],
+            ["Purpose",shown.livestock_purpose&&livestockPurposeLabels[shown.livestock_purpose as keyof typeof livestockPurposeLabels]],
+            ["Sex / class",shown.livestock_sex&&livestockSexLabels[shown.livestock_sex as keyof typeof livestockSexLabels]],
+            ["Share size",shown.share_size],
+            ["Quantity",shown.quantity===null?"Not yet specified":String(shown.quantity)],
+            ["Price",shown.kind==="sale"?(shown.price_usd===null?"Not yet specified":"$"+shown.price_usd+(shown.price_unit?" / "+unitLabels[shown.price_unit as keyof typeof unitLabels]:" (confirm unit)")):null],
+            ["Pickup area",[shown.city,shown.state,shown.postal_code].filter(Boolean).join(", ")],
+            ["Need by",known.need_by],["Processing date",known.processing_date],["Time zone",known.time_zone],
+            ["Butcher fee per lb",known.butcher_rate!==undefined&&known.butcher_rate!==""?"$"+known.butcher_rate:null],
+            ["Butcher flat fee",known.butcher_flat_fee!==undefined&&known.butcher_flat_fee!==""?"$"+known.butcher_flat_fee+(known.butcher_fee_scope?" / "+known.butcher_fee_scope:""):null],
+            ["Product details",known.food_notes],["Production practices",known.production_traits?.map(t=>traitLabels[t]).join(" · ")]
           ] as const).filter(([,value])=>!!value).map(([label,value])=><div key={label}><dt className="text-xs text-muted">{label}</dt><dd className="font-semibold break-words">{value}</dd></div>)}
         </dl>
         <div className="space-y-2 border-t border-line pt-3">
-          {suggestion.questions.length>0?<><h4 className="font-bold text-sm">A few details to confirm</h4><ul className="text-sm list-disc pl-5">{suggestion.questions.map((q,i)=><li key={i}>{q}</li>)}</ul></>:<p className="text-sm font-bold text-green-d">All essential draft details captured.</p>}
+          <ListingInterview questions={questions} known={known} photoSelected={photoSelected} busy={busy} onAnswer={saveAnswer} onSkip={q=>setSkipped(old=>[...old,q.key])} onSkipOptional={()=>setSkipped(old=>[...old,...questions.filter(q=>!q.required).map(q=>q.key)])}/>
           <label className="field">Add any missing details<textarea rows={3} value={details} maxLength={1000} disabled={busy} onChange={e=>setDetails(e.target.value)} placeholder="For example: Pickup in Entiat, WA 98822. Two available, $120 each." /></label>
           <button className="outline-btn" type="button" disabled={busy||!details.trim()} onClick={()=>refine()}>Update draft</button>
         </div>
-        <DraftCorrections key={JSON.stringify([suggestion.quantity,suggestion.price_usd,suggestion.price_unit,suggestion.city,suggestion.state,suggestion.postal_code])} suggestion={suggestion} busy={busy} onSave={refine}/>
+        <DraftCorrections key={JSON.stringify([shown.quantity,shown.price_usd,shown.price_unit,shown.city,shown.state,shown.postal_code])} suggestion={shown} busy={busy} onSave={refine}/>
         {enabled&&<button type="button" className="outline-btn" disabled={busy||!!details.trim()} onClick={()=>void generate(notes)}>Polish wording with AI</button>}
         <p className="fine-print">These are suggestions, not verified facts. You can correct every field, supply missing details and add your own photo in the form below.</p>
-        <button className="primary-btn w-full sm:w-auto" type="button" disabled={busy} onClick={()=>apply(suggestion)}>Use draft and review</button>
+        <button className="primary-btn w-full sm:w-auto" type="button" disabled={busy} onClick={apply}>Use draft and review</button>
       </section>}
       <p role="status" className="text-sm">{status}</p>
     </div>

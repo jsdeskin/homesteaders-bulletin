@@ -1,7 +1,7 @@
-import {allowedTraits,type Trait} from "./listing-traits";
-import {foodKindsFor} from "./priority-categories";
-import {categories} from "./data";
-import {effectiveZone,isRegion,localDay,validPostalCode} from "./regions";
+import {allowedTraits,type Trait} from "./listing-traits.ts";
+import {foodKindsFor} from "./priority-categories.ts";
+import {categories} from "./data.ts";
+import {effectiveZone,isRegion,localDay,validPostalCode} from "./regions.ts";
 
 export const paymentMethods = {cash:"Cash", check:"Check", venmo:"Venmo", zelle:"Zelle", paypal:"PayPal", arrange:"Arrange directly"} as const;
 export function paymentMethodLabels(methods:readonly string[]|null|undefined):string[]{

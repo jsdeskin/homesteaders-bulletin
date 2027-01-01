@@ -225,8 +225,23 @@ try{
       await draftReview.getByRole('button',{name:'Save these details'}).click();
       await draftReview.getByText('Quantity available: 6.',{exact:false}).waitFor();
       assert.equal(draftRequests,1);
+      const guide=draftReview.getByRole('region',{name:'Guided listing questions'});
+      await guide.getByLabel(/What breed or cross/).fill('Idaho Pasture Pig');
+      await guide.getByRole('button',{name:'Save answer',exact:true}).click();
+      await guide.getByLabel(/What sex or class/).selectOption('mixed');
+      await guide.getByRole('button',{name:'Save answer',exact:true}).click();
+      await guide.getByLabel(/intended agricultural purpose/).selectOption('fair_project');
+      await guide.getByRole('button',{name:'Save answer',exact:true}).click();
+      await guide.getByLabel('Pasture-raised',{exact:true}).check();
+      await guide.getByRole('button',{name:'Save answer',exact:true}).click();
+      assert.equal(draftRequests,1,'Category-specific answers must not consume AI quota');
       await draftReview.getByRole('button',{name:'Use draft and review'}).click();
       assert.equal(await page.getByLabel('Quantity available',{exact:true}).inputValue(),'6');
+      assert.equal(await page.getByLabel('Breed',{exact:true}).inputValue(),'Idaho Pasture Pig');
+      assert.equal(await page.getByRole('combobox',{name:/^Sex/}).inputValue(),'mixed');
+      assert.equal(await page.getByRole('combobox',{name:/Purpose/}).inputValue(),'fair_project');
+      await page.getByText('Production details (optional)',{exact:false}).click();
+      assert.ok(await page.getByLabel('Pasture-raised',{exact:true}).isChecked());
       assert.equal(await page.getByLabel('Price ($)',{exact:true}).inputValue(),'100');
       assert.equal(await page.getByLabel('ZIP code',{exact:true}).inputValue(),'98822');
       assert.equal(listings.length,1,'Draft changes never publish a listing');
@@ -240,6 +255,31 @@ try{
       assert.equal(await page.getByRole('combobox',{name:/Farm animal/}).inputValue(),'sheep');
       assert.equal(await page.getByLabel('Quantity available',{exact:true}).inputValue(),'2');
       assert.equal(await page.getByLabel('Price ($)',{exact:true}).inputValue(),'150');
+      await page.reload();await page.getByRole('button',{name:'Submit for review'}).waitFor();
+      // The questionnaire must also carry category-specific date and butcher-fee fields into the real form.
+      await page.getByText('Help me write my listing',{exact:true}).click();
+      await page.getByLabel('Tell us what you are selling or looking for').fill('Two half pig shares available, $5 per lb hanging weight. Pickup in Entiat, WA 98822.');
+      await page.getByRole('button',{name:'Create draft on device'}).click();
+      const shareGuide=page.getByRole('region',{name:'Guided listing questions'});
+      const processing=shareGuide.getByLabel(/What is the expected processing date/);
+      await processing.waitFor();
+      const processingDate=await processing.getAttribute('min');
+      await processing.fill(processingDate);
+      await shareGuide.getByRole('button',{name:'Save answer',exact:true}).click();
+      await shareGuide.getByRole('button',{name:'Skip',exact:true}).click(); // production details
+      await shareGuide.getByLabel(/estimated butcher fee per pound/).fill('0.95');
+      await shareGuide.getByRole('button',{name:'Save answer',exact:true}).click();
+      await shareGuide.getByLabel(/separate flat butcher fee/).fill('100');
+      await shareGuide.getByRole('button',{name:'Save answer',exact:true}).click();
+      await shareGuide.getByLabel(/Does the flat butcher fee apply/).selectOption('animal');
+      await shareGuide.getByRole('button',{name:'Save answer',exact:true}).click();
+      await page.getByRole('button',{name:'Use draft and review'}).click();
+      assert.equal(await page.getByLabel('Expected processing date',{exact:false}).inputValue(),processingDate);
+      assert.equal(await page.getByLabel('Per lb hanging ($)',{exact:true}).inputValue(),'0.95');
+      assert.equal(await page.getByLabel('Flat fee ($)',{exact:true}).inputValue(),'100');
+      assert.equal(await page.getByRole('combobox',{name:/Flat fee applies to/}).inputValue(),'animal');
+      assert.equal(await page.getByLabel(/This is an ownership share arranged before slaughter/).isChecked(),false);
+      assert.equal(await page.getByLabel(/I am responsible for my listing/).isChecked(),false);
       await page.reload();await page.getByRole('button',{name:'Submit for review'}).waitFor();
     }
     await page.getByRole('combobox',{name:/Category/}).selectOption('livestock');

@@ -14,7 +14,7 @@ function numberValue(value:string):number|null{
 }
 const products="(?:piglets?|pigs?|hogs?|barrows?|gilts?|calves|cows?|heifers?|steers?|lambs?|sheep|ewes?|rams?|goats?|kids|doelings?|bucklings?|chicks?|chickens?|hens?|ducklings?|ducks?|geese|turkeys?|dozens?|bales?|jars?|bags?|shares?|loaves|loaf|cookies|packs?|rolls|cakes?|muffins|pies|eggs?|plants?|seedlings?)";
 const breed="(?:Idaho Pasture Pig|IPP|KuneKune|American Guinea Hog|AGH|Hereford|Angus|Jersey|Suffolk|Dorper|Katahdin|Nubian|Nigerian Dwarf|Berkshire|Hampshire|Rhode Island Red|Silkie)";
-const qualifiers="(?:(?:\\d+(?:\\.\\d+)?[ -]*(?:days?|weeks?|months?|years?)[ -]+old|"+breed+"|newborn|newly born|young|weaned|unweaned|healthy|adorable|male|female|fair|sourdough|chicken|duck|mixed|small|large|fresh|farm-fresh)\\s+){0,5}";
+const qualifiers="(?:(?:\\d+(?:\\.\\d+)?[ -]*(?:days?|weeks?|months?|years?)[ -]+old|"+breed+"|whole|half|quarter|newborn|newly born|young|weaned|unweaned|healthy|adorable|male|female|fair|sourdough|chicken|duck|mixed|small|large|fresh|farm-fresh)\\s+){0,5}";
 const quantityPatterns=[
   new RegExp("\\b(?:qty|quantity|number(?: available| needed)?)\\s*(?:[:=]|is|are)?\\s*"+count+"\\b","gi"),
   new RegExp("(?<![\\w.$-])"+count+"\\s+"+qualifiers+products+"\\b","gi"),
@@ -63,6 +63,8 @@ function priceUnitOf(text:string,category:string|null):string|null{
   return price_unit;
 }
 function priceOf(text:string,category:string|null):{price_usd:number|null;price_unit:string|null}|undefined{
+  // A butcher fee is separate from the share price. Never use it as the sale price or weight basis.
+  if(category==="meat")text=text.split(/;|\.(?=\s|$)/).map(part=>part.replace(/\b(?:(?:estimated\s+)?(?:butcher(?:ing)?|processing|slaughter|cut and wrap)\s+(?:flat\s+)?(?:fees?|rate|costs?)|flat fee)\b.*$/i,"")).join("; ");
   const amounts=[...text.matchAll(/\$\s*(\d+(?:\.\d{1,2})?)(?!\d|\.\d)|\b(\d+(?:\.\d{1,2})?)\s+dollars?\b|\bprice\s*(?:[:=]|is)\s*(\d+(?:\.\d{1,2})?)\b/gi)].map(m=>Number(m[1]??m[2]??m[3])).filter(v=>v>0&&v<=99999999.99);
   const values=[...new Set(amounts)];if(!values.length)return undefined;
   if(values.length!==1)return {price_usd:null,price_unit:null};
