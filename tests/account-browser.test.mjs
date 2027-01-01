@@ -154,7 +154,11 @@ try{
     assert.equal(profile.is_public,true);assert.equal(profile.display_name,'Cedar Creek Test Farm');
     await page.getByRole('link',{name:/Create a listing/}).click();
     await page.getByRole('button',{name:'Submit for review'}).waitFor();
+    const paymentPreview=page.getByRole('region',{name:'Preferred payment methods'});
+    await paymentPreview.getByText('Cash',{exact:true}).waitFor();
+    assert.equal(await paymentPreview.getByRole('link',{name:/Edit payment preferences/}).getAttribute('href'),'/account#payment-methods');
     await page.getByRole('button',{name:'Wanted / ISO',exact:true}).click();
+    assert.equal(await paymentPreview.count(),0);
     await page.getByLabel('Title',{exact:true}).fill('Wanted seed potatoes');
     await page.getByLabel('Description',{exact:true}).fill('Private simulated browser test only.');
     const dateInput=page.locator('input[type="date"]');

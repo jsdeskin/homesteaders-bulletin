@@ -9,6 +9,10 @@ const rows=[
   {id:'11111111-0000-4000-8000-000000000002',title:'Wanted seed potatoes',city:'Entiat',postal_code:'98822',approximate_lat:47.9791,approximate_lng:-120.6233,category:'produce'},
   {id:'11111111-0000-4000-8000-000000000003',title:'Wanted farm eggs',city:'Wenatchee',postal_code:'98801',approximate_lat:47.4315,approximate_lng:-120.345,category:'eggs',production_traits:['pasture_raised'],food_kind:'duck_eggs'}
 ].map(r=>({...r,seller_id:r.category==='eggs'?'b0000000-0000-4000-8000-000000000000':'a0000000-0000-4000-8000-000000000000',description:'Local browser test only',kind:'wanted',state:'WA',quantity:1,price_usd:null,price_unit:null,species:null,share_size:null,processing_date:null,butcher_rate:null,butcher_flat_fee:null,butcher_fee_scope:null,need_by:'2027-01-05',photo_path:null,created_at:'2026-12-30T12:00:00Z',expires_at:'2027-01-06T08:00:00Z',grower:'Local test',payment_methods:[],distance_miles:null}));
+const saleRows=[
+  {id:'11111111-0000-4000-8000-000000000004',title:'Mock farm eggs',payment_methods:['cash','venmo','zelle','paypal','cash','unrecognized']},
+  {id:'11111111-0000-4000-8000-000000000005',title:'Mock farm eggs without preferences',payment_methods:[]}
+].map(r=>({...rows[2],...r,kind:'sale',price_usd:6,price_unit:'dozen',need_by:null,photo_path:r.id+'/test.png'}));
 const received=[];
 const feed=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1');
@@ -16,19 +20,27 @@ const feed=createServer(async(req,res)=>{
     res.writeHead(200,{'Content-Type':'application/json'});
     res.end(JSON.stringify({id:'a0000000-0000-4000-8000-000000000000',display_name:'Local test seller',city:'Entiat',state:'WA',payment_methods:['cash','check']}));return;
   }
+  if(url.pathname==='/storage/v1/object/sign/bulletin-photos'){
+    let raw='';for await(const chunk of req)raw+=chunk;
+    const {paths}=JSON.parse(raw);
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(paths.map(path=>({path,signedURL:'/object/sign/bulletin-photos/'+path+'?token=local-test'}))));return;
+  }
+  if(url.pathname.startsWith('/storage/v1/object/sign/bulletin-photos/')){
+    res.writeHead(200,{'Content-Type':'image/png'});res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64'));return;
+  }
   if(url.pathname==='/rest/v1/bulletin_public_feed'){
     const seller=url.searchParams.get('seller_id')?.replace(/^eq\./,'');
-    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(rows.filter(r=>!seller||r.seller_id===seller)));return;
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(url.searchParams.has('id')?[...rows,...saleRows].filter(r=>'eq.'+r.id===url.searchParams.get('id')):rows.filter(r=>!seller||r.seller_id===seller)));return;
   }
   if(url.pathname==='/rest/v1/bulletin_zip_centroids'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify([{latitude:47.9791,longitude:-120.6233}]));return;}
   if(url.pathname!=='/rest/v1/rpc/bulletin_search_feed_v4'){res.writeHead(404);res.end('{}');return;}
   let raw='';for await(const chunk of req)raw+=chunk;
   const f=JSON.parse(raw);received.push(f);
-  const matched=rows.filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_kind||r.kind===f.p_kind)&&(!f.p_food_kind||r.food_kind===f.p_food_kind)&&(!f.p_traits||f.p_traits.every(t=>(r.production_traits??[]).includes(t)))&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_state||r.state===f.p_state)&&(!f.p_zip||f.p_radius===0||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
+  const matched=(f.p_kind==='sale'?saleRows:rows).filter(r=>(!f.p_category||r.category===f.p_category)&&(!f.p_kind||r.kind===f.p_kind)&&(!f.p_food_kind||r.food_kind===f.p_food_kind)&&(!f.p_traits||f.p_traits.every(t=>(r.production_traits??[]).includes(t)))&&(!f.p_query||r.title.toLowerCase().includes(f.p_query.toLowerCase()))&&(!f.p_state||r.state===f.p_state)&&(!f.p_zip||f.p_radius===0||f.p_radius>=40||f.p_zip===r.postal_code)).map(r=>({...r,distance_miles:f.p_zip?(f.p_zip===r.postal_code?0:39):null}));
   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(matched));
 });
 feed.listen(0,'127.0.0.1');await once(feed,'listening');
-const appPort=37881, base='http://127.0.0.1:'+appPort;
+const appPort=Number(process.env.TEST_APP_PORT||37881), base='http://127.0.0.1:'+appPort;
 const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(appPort)],{env:{...process.env,BULLETIN_PUBLIC_FEED_ENABLED:'true',NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:'+feed.address().port,NEXT_PUBLIC_SUPABASE_ANON_KEY:'local-test-key',NEXT_PUBLIC_BULLETIN_ACCOUNTS_ENABLED:'false'},stdio:['ignore','pipe','pipe']});
 let log='';app.stdout.on('data',d=>log+=d);app.stderr.on('data',d=>log+=d);
 let browser;
@@ -41,7 +53,13 @@ try{
   assert.ok(received.some(f=>f.p_zip==='98822'&&f.p_radius===5&&f.p_sort==='nearest'));
   const seller=await (await fetch(base+'/seller/a0000000-0000-4000-8000-000000000000')).text();
   assert.ok(seller.includes('Local test seller')&&seller.includes('Wanted garden carrots')&&seller.includes('Preferred payment methods')&&!seller.includes('Wanted farm eggs'),'Seller inventory and payment preferences');
-  console.log('Server-rendered map, ZIP filter and seller inventory checks passed.');
+  const saleGrid=await (await fetch(base+'/?kind=sale')).text();
+  assert.ok(saleGrid.includes('Mock farm eggs')&&saleGrid.includes('Cash, Venmo +2'),'Sale cards include compact payment preferences');
+  const saleDetail=await (await fetch(base+'/listing/'+saleRows[0].id)).text();
+  assert.ok(saleDetail.includes('Preferred payment methods')&&saleDetail.includes('Cash')&&saleDetail.includes('Venmo')&&saleDetail.includes('Zelle')&&saleDetail.includes('PayPal'),'Sale detail renders full preference labels');
+  const noMethods=await (await fetch(base+'/listing/'+saleRows[1].id)).text();
+  assert.ok(noMethods.includes('Ask the seller'),'Sale detail without payment preferences has a useful fallback');
+  console.log('Server-rendered map, ZIP filter, seller inventory and payment preference checks passed.');
   if(!ssrOnly){
   const playwright=await import(process.env.PLAYWRIGHT_MODULE||'playwright');const chromium=playwright.chromium??playwright.default?.chromium;
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
@@ -70,6 +88,24 @@ try{
     assert.ok(width.body<=width.screen+2,JSON.stringify(width));
     assert.deepEqual(errors,[]);
     if(process.env.TEST_SCREENSHOT_DIR)await page.screenshot({path:process.env.TEST_SCREENSHOT_DIR+'/map-'+viewport.width+'.png',fullPage:true});
+    await page.goto(base+'/?kind=sale');
+    const saleCard=page.getByRole('link',{name:/Mock farm eggs/}).filter({hasText:'Payment: Cash, Venmo +2'});
+    await saleCard.waitFor();
+    assert.ok(await page.getByText('Ask seller',{exact:false}).count()>0);
+    await saleCard.click();
+    const preferences=page.getByRole('region',{name:'Preferred payment methods'});
+    await preferences.waitFor();
+    assert.deepEqual(await preferences.getByRole('listitem').allTextContents(),['Cash','Venmo','Zelle','PayPal']);
+    assert.equal(await preferences.getByRole('button').count(),0);
+    assert.equal(await preferences.getByRole('link').count(),0);
+    assert.ok(await preferences.getByText(/Arrange payment directly/).isVisible());
+    const paymentWidth=await page.evaluate(()=>({screen:document.documentElement.clientWidth,body:document.documentElement.scrollWidth}));
+    assert.ok(paymentWidth.body<=paymentWidth.screen+2,JSON.stringify(paymentWidth));
+    await page.goto(base+'/listing/'+saleRows[1].id);
+    await page.getByRole('region',{name:'Preferred payment methods'}).getByText('Ask the seller',{exact:true}).waitFor();
+    await page.goto(base+'/listing/'+rows[0].id);
+    await page.getByRole('heading',{name:'Wanted garden carrots'}).waitFor();
+    assert.equal(await page.getByRole('region',{name:'Preferred payment methods'}).count(),0);
     // Exercise independent seller and buyer workflows in the same two viewports.
     await page.goto(base+'/post');
     await page.getByText('Help me write my listing',{exact:true}).click();

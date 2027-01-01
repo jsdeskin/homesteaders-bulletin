@@ -3,7 +3,7 @@
 import {createClient} from "@supabase/supabase-js";
 import {isTrait} from "@/lib/listing-traits";
 import {categoryLabel,type Listing} from "@/lib/data";
-import {unitLabels,paymentMethods} from "@/lib/listing-draft";
+import {unitLabels,paymentMethods,paymentMethodLabels} from "@/lib/listing-draft";
 import {defaultFilters,pageSize,validSearchZip,type BrowseFilters} from "@/lib/browse-filters";
 
 export type PublicFeed={items:Listing[];state:"ready"|"setup"|"unavailable"|"invalid_location";hasMore?:boolean;origin?:{latitude:number;longitude:number}|null};
@@ -44,7 +44,7 @@ export async function getPublicFeed(id?:string,filters:BrowseFilters=defaultFilt
       grower:r.grower,postal_code:r.postal_code,approximate_lat:r.approximate_lat??null,approximate_lng:r.approximate_lng??null,distance_miles:r.distance_miles??null,rate:r.price_usd,price_unit:r.price_unit,price:r.kind==="sale"&&r.price_usd&&r.price_unit?usd(r.price_usd)+" / "+unitLabels[r.price_unit]:r.kind==="wanted"?"Wanted":r.kind==="free"?"Free":"Trade",
       qty:r.quantity+(r.kind==="wanted"?" needed":r.category==="meat"?" share(s) available":r.category==="livestock"?" animal(s) available":r.kind==="sale"&&r.price_unit&&["dozen","half_dozen","loaf","pack"].includes(r.price_unit)?" "+({dozen:"dozen",half_dozen:"half-dozen pack(s)",loaf:r.quantity===1?"loaf":"loaves",pack:r.quantity===1?"pack":"packs"} as Record<string,string>)[r.price_unit]+" available":" available"),photo_url:r.photo_path?photos.get(r.photo_path)??null:null,
       share_size:r.share_size,species:r.species,processing_date:r.processing_date,livestock_breed:r.livestock_breed??null,livestock_age:r.livestock_age??null,livestock_sex:r.livestock_sex??null,livestock_purpose:r.livestock_purpose??null,butcher_rate:r.butcher_rate,butcher_fee_scope:r.butcher_fee_scope,butcher_flat_fee:r.butcher_flat_fee,
-      food_kind:r.food_kind??null,food_notes:r.food_notes??null,production_traits:(r.production_traits??[]).filter(isTrait),need_by:r.need_by,expires_at:r.expires_at,payment_methods:r.payment_methods.map(m=>paymentMethods[m]).filter(Boolean)
+      food_kind:r.food_kind??null,food_notes:r.food_notes??null,production_traits:(r.production_traits??[]).filter(isTrait),need_by:r.need_by,expires_at:r.expires_at,payment_methods:paymentMethodLabels(r.payment_methods)
     }));
     const origin=filters.zip?await client.from("bulletin_zip_centroids").select("latitude,longitude").eq("postal_code",filters.zip).maybeSingle():null;
     return {items,state:"ready",hasMore,origin:origin?.data??null};
@@ -54,5 +54,5 @@ export async function getPublicProfile(id:string){
   const client=readClient();if(!client)return null;
   const {data,error}=await client.from("bulletin_profiles").select("id,display_name,city,state,payment_methods").eq("id",id).eq("is_public",true).maybeSingle();
   if(error||!data)return null;
-  return {id:data.id,display_name:data.display_name,city:data.city+", "+data.state,payment_methods:(data.payment_methods as (keyof typeof paymentMethods)[]).map(m=>paymentMethods[m]).filter(Boolean)};
+  return {id:data.id,display_name:data.display_name,city:data.city+", "+data.state,payment_methods:paymentMethodLabels(data.payment_methods)};
 }

@@ -4,6 +4,9 @@ import {categories} from "./data";
 import {effectiveZone,isRegion,localDay,validPostalCode} from "./regions";
 
 export const paymentMethods = {cash:"Cash", check:"Check", venmo:"Venmo", zelle:"Zelle", paypal:"PayPal", arrange:"Arrange directly"} as const;
+export function paymentMethodLabels(methods:readonly string[]|null|undefined):string[]{
+  return [...new Set((methods??[]).filter(m=>Object.hasOwn(paymentMethods,m)).map(m=>paymentMethods[m as keyof typeof paymentMethods]))];
+}
 export const speciesLabels = {cattle:"Cattle",pig:"Pigs",sheep:"Sheep",goat:"Goats",chicken:"Chickens",duck:"Ducks",goose:"Geese",turkey:"Turkeys"} as const;
 export const kindLabels = {sale:"For sale",wanted:"Wanted / ISO",trade:"Trade",free:"Free"} as const;
 export const unitLabels = {each:"each",dozen:"dozen",lb:"lb",jar:"jar",bale:"bale",bag:"bag",bunch:"bunch",flat:"flat",gallon:"gallon",half_dozen:"half dozen",loaf:"loaf",pack:"pack",head:"head",lb_live:"lb live weight",lb_hanging:"lb hanging weight"} as const;

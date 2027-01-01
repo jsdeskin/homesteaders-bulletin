@@ -3,11 +3,12 @@ import {useEffect,useState} from "react";
 import Link from "next/link";
 import {useBulletinAccount} from "@/lib/use-bulletin-account";
 import {localDay} from "@/lib/regions";
-import {plusDays} from "@/lib/listing-draft";
+import {PaymentPreferences} from "@/components/PaymentPreferences";
+import {paymentMethodLabels,plusDays} from "@/lib/listing-draft";
 type OwnListing={id:string;title:string;kind:string;status:string;quantity:number;expires_at:string;last_refreshed_at:string;need_by:string|null;time_zone:string};
 
 export function MyListings(){
-  const {client,user,loading,verified}=useBulletinAccount();
+  const {client,user,profile,loading,verified}=useBulletinAccount();
   const uid=user?.id;
   const [result,setResult]=useState<{key:string;items:OwnListing[];error:string}|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(""),[revision,setRevision]=useState(0);
   const [clock,setClock]=useState(0),[edit,setEdit]=useState<{id:string;date:string}|null>(null),[notice,setNotice]=useState("");
@@ -43,6 +44,7 @@ export function MyListings(){
   const dueSoon=attention.length-alreadyExpired;
   return <div className="space-y-3">
     <Link href="/post" className="primary-btn">+ New listing</Link>
+    {profile&&<PaymentPreferences methods={paymentMethodLabels(profile.payment_methods)} editing={true}/>} 
     {(error||current?.error)&&<p role="alert">{error||current?.error}</p>}
     {notice&&<p role="status">{notice}</p>}
     {!!attention.length&&<section className="rounded-xl border border-[#d8c7a3] bg-[#fbf4e5] p-4" aria-label="Listing reminders"><h2 className="font-extrabold text-green-d">Listing reminders</h2><p className="text-sm mt-1">{dueSoon>0&&<>{dueSoon} listing{dueSoon===1?"":"s"} expiring within 7 days. </>}{alreadyExpired>0&&<>{alreadyExpired} expired listing{alreadyExpired===1?"":"s"}.</>}</p><p className="fine-print mt-1">Renew eligible listings or mark them fulfilled to keep the board current.</p><ul className="mt-3 space-y-1">{attention.slice(0,8).map(item=><li key={item.id}><a className="back-link" href={"#listing-"+item.id}>{item.title}</a></li>)}</ul>{attention.length>8&&<p className="text-xs text-muted mt-1">See all your listings below.</p>}</section>}
@@ -59,6 +61,7 @@ export function MyListings(){
         <div className="flex justify-between gap-3"><h2 className="font-extrabold text-lg break-words">{item.title}</h2><span className="text-sm font-bold text-green-d capitalize">{status}</span></div>
         <p className="text-sm text-muted mt-1">{wanted?item.quantity+" needed":item.quantity+" available"} · {manageable?(wanted?"Need by "+item.need_by:"Expires "+new Date(item.expires_at).toLocaleDateString("en-US",{timeZone:item.time_zone||"America/Los_Angeles"})):"Not public"}</p>
         {manageable&&!expired&&remaining<=7*86400000&&<p className="mt-2 text-sm font-bold text-[#8a5c21]">{remaining<=86400000?"Expires within 24 hours":"Expires within "+Math.ceil(remaining/86400000)+" days"}</p>}
+        {item.status==="active"&&!expired&&item.quantity>0&&<Link href={"/listing/"+item.id} className="outline-btn mt-3 mr-2">View public listing</Link>}
         {verified&&!expired&&["active","pending","rejected"].includes(item.status)&&item.quantity>0&&<Link href={"/edit/"+item.id} className="outline-btn mt-3">Edit listing</Link>}
         {manageable&&<div className="flex flex-wrap gap-2 mt-3">
           {!wanted&&<button disabled={!!busy} className="outline-btn" onClick={()=>void action(item.id,"quantity",Math.max(0,item.quantity-1))}>One less</button>}
