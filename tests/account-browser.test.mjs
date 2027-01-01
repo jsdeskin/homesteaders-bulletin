@@ -4,6 +4,8 @@
 // NEXT_PUBLIC_BULLETIN_AI_ENABLED=true for the optional UI-only AI response mocks.
 // BULLETIN_PUBLIC_FEED_ENABLED=false. Use PLAYWRIGHT_MODULE and CHROMIUM_PATH if needed.
 import assert from 'node:assert/strict';
+import {guidedDraft} from '../src/lib/guided-draft.ts';
+import {reviewAiDraft} from '../src/lib/ai-draft-review.ts';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const base='http://127.0.0.1:37882',backend='https://bulletin-test.invalid';
@@ -22,7 +24,7 @@ try{
     const context=await browser.newContext({viewport});
     const user={id,aud:'authenticated',role:'authenticated',email:'local-test@example.invalid',phone:'',email_confirmed_at:'2026-12-30T00:00:00Z',created_at:'2026-12-30T00:00:00Z',app_metadata:{provider:'email',providers:['email']},user_metadata:{}};
     const session=()=>({access_token:jwt(id),refresh_token:'LOCAL_MOCK_REFRESH_ONLY',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user});
-    let profile=null,moderator=false;const listings=[],received=[],unexpected=[],photos=new Map(),history=[];
+    let profile=null,moderator=false,draftRequests=0;const listings=[],received=[],unexpected=[],photos=new Map(),history=[];
     const savedRows=[{listing_id:savedId}],savedListing={id:savedId,title:'Local-only saved seedling listing',city:'Entiat',category:'produce'};
     const messages=[{id:randomUUID(),sender_id:neighbor,body:'Mock neighbor asks about pickup.',created_at:new Date(Date.now()-10000).toISOString()}];
     const thread={id:threadId,listing_id:savedId,listing_title:'Local-only seedling conversation',buyer_id:neighbor,seller_id:id,unread:1,muted:false,last_activity:messages[0].created_at};
@@ -31,6 +33,12 @@ try{
       const req=route.request(),url=new URL(req.url()),method=req.method();
       if(url.origin===base&&url.pathname==='/api/seller-draft'){
         assert.ok(req.headers().authorization.startsWith('Bearer '));
+        draftRequests++;
+        const input=req.postDataJSON().notes;
+        if(input==='Five newborn piglets available. Ready in two months. $100 each.'){
+          const result=reviewAiDraft(input,{...guidedDraft(input),title:'Piglets for Sale',description:'Five newborn piglets available. Ready in two months.',quantity:null,questions:['How many are available?']});
+          return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
+        }
         assert.equal(req.postDataJSON().notes,'Two 4-month-old lambs for sale, $150 each. Pickup in Entiat, WA 98822.');
         return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({allowed:true,reason:'',title:'Young lambs available',description:'Two 4-month-old lambs available.',category:'livestock',kind:'sale',species:'sheep',share_size:null,quantity:2,price_usd:150,price_unit:'each',city:'Entiat',state:'WA',postal_code:'98822',livestock_breed:null,livestock_age:'4-month-old',livestock_sex:null,livestock_purpose:null,food_kind:null,questions:[]})});
       }
@@ -197,6 +205,32 @@ try{
     await page.goto(base+'/post');
     await page.getByRole('button',{name:'Submit for review'}).waitFor();
     if(process.env.NEXT_PUBLIC_BULLETIN_AI_ENABLED==='true'){
+      await page.getByText('Help me write my listing',{exact:true}).click();
+      await page.getByLabel('Tell us what you are selling or looking for').fill('Five newborn piglets available. Ready in two months. $100 each.');
+      await page.getByRole('button',{name:'Generate AI draft',exact:true}).click();
+      const draftReview=page.getByRole('region',{name:'Draft review'});
+      await draftReview.getByRole('heading',{name:'Review this suggestion'}).waitFor();
+      assert.equal(await draftReview.getByText('Not yet specified',{exact:true}).count(),0);
+      const detail='Five available pick up city is Entiat, Washington. ZIP Code is 98822.';
+      for(let i=0;i<3;i++){
+        await draftReview.getByLabel('Add any missing details').fill(detail);
+        await draftReview.getByRole('button',{name:'Update draft',exact:true}).click();
+        await draftReview.getByText('All essential draft details captured.',{exact:true}).waitFor();
+        await draftReview.getByText('Entiat, WA, 98822',{exact:true}).waitFor();
+      }
+      assert.equal(draftRequests,1,'Simple clarifications must not consume AI quota');
+      assert.ok(await draftReview.getByText(/Ready in two months/).isVisible());
+      await draftReview.getByText('Edit quantity, price or pickup details directly',{exact:true}).click();
+      await draftReview.getByLabel('Draft quantity').fill('6');
+      await draftReview.getByRole('button',{name:'Save these details'}).click();
+      await draftReview.getByText('Quantity available: 6.',{exact:false}).waitFor();
+      assert.equal(draftRequests,1);
+      await draftReview.getByRole('button',{name:'Use draft and review'}).click();
+      assert.equal(await page.getByLabel('Quantity available',{exact:true}).inputValue(),'6');
+      assert.equal(await page.getByLabel('Price ($)',{exact:true}).inputValue(),'100');
+      assert.equal(await page.getByLabel('ZIP code',{exact:true}).inputValue(),'98822');
+      assert.equal(listings.length,1,'Draft changes never publish a listing');
+      await page.reload();await page.getByRole('button',{name:'Submit for review'}).waitFor();
       await page.getByText('Help me write my listing',{exact:true}).click();
       await page.getByLabel('Tell us what you are selling or looking for').fill('Two 4-month-old lambs for sale, $150 each. Pickup in Entiat, WA 98822.');
       await page.getByRole('button',{name:'Generate AI draft',exact:true}).click();

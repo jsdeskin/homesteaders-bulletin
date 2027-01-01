@@ -56,3 +56,27 @@ test("priority category details and paused Dairy",()=>{
   assert.equal(baked.category,"baked");assert.equal(baked.food_kind,"bread");assert.equal(baked.quantity,6);assert.equal(baked.price_unit,"loaf");
   assert.equal(guidedDraft("Pasteurized cheese available for pickup.").allowed,false);
 });
+
+test("dictated piglet details from the pilot are understood without repeating answers",()=>{
+  const notes="Five newborn piglets available. Ready in two months. $100 each.\nFive available pick up city is Entiat, Washington. ZIP Code is 98822.";
+  const r=guidedDraft(notes);
+  assert.deepEqual([r.quantity,r.city,r.state,r.postal_code,r.price_usd,r.price_unit,r.livestock_age],[5,"Entiat","WA","98822",100,"each","newborn"]);
+  assert.deepEqual(r.questions,[]);
+});
+test("natural quantities: spoken counts, availability, and ages are not confused",()=>{
+  const more=guidedDraft("Twenty-five young lambs available, $100 each. Pickup in entiat washington 98822.");
+  assert.equal(more.quantity,25);
+  assert.equal(more.state,"WA");assert.equal(more.postal_code,"98822");
+  assert.equal(guidedDraft("Young piglets ready in two months. $100 each.").quantity,null);
+  assert.equal(guidedDraft("8-week-old lambs available for $100 each.").quantity,null);
+  assert.equal(guidedDraft("Five piglets or six piglets for sale.").quantity,null);
+  assert.equal(guidedDraft("Five newborn piglets available.\nFive available.\nFive available.").quantity,5);
+});
+test("latest explicit clarification wins; do not reuse stale ZIP when city changes",()=>{
+  const base="Six lambs available, $150 each. Pickup in Entiat, WA 98822.";
+  const update=guidedDraft(base+"\nQuantity is five. Price is 100 each. Pickup city is Boise, Idaho. ZIP code is 83702.");
+  assert.deepEqual([update.quantity,update.price_usd,update.city,update.state,update.postal_code],[5,100,"Boise","ID","83702"]);
+  const incomplete=guidedDraft(base+"\nPickup city is Boise.");
+  assert.equal(incomplete.city,"Boise");assert.equal(incomplete.state,null);assert.equal(incomplete.postal_code,null);
+  assert.ok(incomplete.questions.some(q=>q.includes("ZIP")));assert.ok(!incomplete.questions.some(q=>q.includes("pickup city")));
+});
